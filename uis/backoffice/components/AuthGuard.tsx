@@ -9,7 +9,7 @@
  */
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { getAuthToken } from "@/lib/auth";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -25,22 +25,24 @@ export default function AuthGuard({
 }: AuthGuardProps) {
   const router = useRouter();
   const { loading } = useAuth();
+  const [authChecked, setAuthChecked] = useState(false);
+  const [hasToken, setHasToken] = useState(false);
 
   useEffect(() => {
-    if (!getAuthToken()) {
+    const token = Boolean(getAuthToken());
+    setHasToken(token);
+    setAuthChecked(true);
+
+    if (!token) {
       const currentPath = window.location.pathname + window.location.search;
       const redirect = encodeURIComponent(currentPath);
-      router.push(`/login?redirect=${redirect}`);
+      router.replace(`/login?redirect=${redirect}`);
     }
   }, [router]);
 
-  // If no token at all, don't render anything (redirect is happening)
-  if (!getAuthToken()) {
-    return null;
-  }
-
-  // Token exists but user data is loading
-  if (loading) {
+  // Keep the server render and the first browser render identical. Browser-only
+  // sessionStorage is checked after mount, then protected content can render.
+  if (!authChecked || (hasToken && loading)) {
     return (
       loadingFallback ?? (
         <div className="flex items-center justify-center min-h-[60vh]">
@@ -52,6 +54,9 @@ export default function AuthGuard({
       )
     );
   }
+
+  // A redirect is underway when there is no session token.
+  if (!hasToken) return null;
 
   return <>{children}</>;
 }

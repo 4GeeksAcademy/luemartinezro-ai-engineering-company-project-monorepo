@@ -59,16 +59,17 @@ function ProfileContent() {
           address: formData.address || null,
         }),
       });
+      // Refresh user data immediately so the new values show up everywhere
+      await fetchUser();
       setSaveSuccess(true);
       setIsEditing(false);
-      // Refresh user data
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch {
       setSaveError("We couldn’t save your profile. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
-  }, [formData]);
+  }, [formData, fetchUser]);
 
   const handleCancel = useCallback(() => {
     // Reset form to original values

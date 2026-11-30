@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { getApiBase } from "@/lib/api";
+import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -87,47 +88,62 @@ const VALID_TRANSITIONS: Record<string, string[]> = {
 // ── Component ──────────────────────────────────────────────────────────────
 
 export default function IncidentsPage() {
-  const [pageState, setPageState] = useState<PageState>("idle");
-  const [errorMsg, setErrorMsg] = useState("");
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [dragOver, setDragOver] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  // ── List state ──
+  const [listState, setListState] = useState<ListState>("loading");
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [listError, setListError] = useState("");
+  const [statusUpdating, setStatusUpdating] = useState<Record<string, boolean>>({});
 
-  // Reset when file changes
-  const handleUpload = useCallback(async (file: File) => {
-    if (!file.name.endsWith(".csv")) {
-      setErrorMsg("Please select a .csv file.");
-      setPageState("error");
-      return;
+  // ── Summary state ──
+  const [summaryState, setSummaryState] = useState<SummaryState>("loading");
+  const [summary, setSummary] = useState<SummaryData | null>(null);
+  const [summaryError, setSummaryError] = useState("");
+
+  // ── Filter state ──
+  const [filterStatus, setFilterStatus] = useState("");
+  const [filterOrigin, setFilterOrigin] = useState("");
+  const [filterBranch, setFilterBranch] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
+
+  // ── Fetch incidents ──────────────────────────────────────────────────────
+
+  const fetchIncidents = useCallback(async () => {
+    setListState("loading");
+    setListError("");
+
+    try {
+      const params = new URLSearchParams();
+      if (filterStatus) params.set("status", filterStatus);
+      if (filterOrigin) params.set("origin", filterOrigin);
+      if (filterBranch) params.set("branch", filterBranch);
+      if (filterCategory) params.set("category", filterCategory);
+      const qs = params.toString();
+
+      const res = await fetch(`${getApiBase()}/api/incidents${qs ? `?${qs}` : ""}`);
+      if (!res.ok) throw new Error("Failed to fetch incidents");
+
+      const data: Incident[] = await res.json();
+      setIncidents(data);
+      setListState("ready");
+    } catch {
+      setListError("Could not load incidents. Check your connection and try again.");
+      setListState("error");
     }
   }, [filterStatus, filterOrigin, filterBranch, filterCategory]);
 
-  // ── Fetch summary ────────────────────────────────────────────────────────
+  // ── Fetch summary (from incident manager, NOT the CSV analyzer) ─────────
 
   const fetchSummary = useCallback(async () => {
     setSummaryState("loading");
     setSummaryError("");
 
     try {
-      const res = await fetch(`${getApiBase()}/api/incidents/analyze`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        setErrorMsg("We couldn’t analyze that file. Check that it is a valid incident CSV and try again.");
-        setPageState("error");
-        return;
-      }
-
-      const data: AnalysisResult = await res.json();
-      setResult(data);
-      setPageState("success");
+      const res = await authFetch<SummaryData>(`${getApiBase()}/api/incidents/summary`);
+      setSummary(res);
+      setSummaryState("ready");
     } catch {
-      setErrorMsg("We couldn’t connect to the analysis service. Check your connection and try again.");
-      setPageState("error");
+      setSummaryError("Could not load summary.");
+      setSummaryState("error");
     }
   }, []);
 
@@ -143,27 +159,28 @@ export default function IncidentsPage() {
   const handleRetryList = useCallback(() => fetchIncidents(), [fetchIncidents]);
   const handleRetrySummary = useCallback(() => fetchSummary(), [fetchSummary]);
 
-  const handleExport = useCallback(async () => {
-    setExporting(true);
-    setExportError(false);
-    try {
-      const res = await fetch(`${getApiBase()}/api/incidents/results/export`);
-      if (!res.ok) {
-        throw new Error("export failed");
+  // ── Status update ──
+
+  const handleStatusUpdate = useCallback(
+    async (incidentId: string, newStatus: string) => {
+      setStatusUpdating((prev) => ({ ...prev, [incidentId]: true }));
+      try {
+        await authFetch(`/api/incidents/${incidentId}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: newStatus }),
+        });
+        // Refresh both list and summary so all data is up-to-date
+        await fetchIncidents();
+        await fetchSummary();
+      } catch {
+        // Revert optimistic update by re-fetching
+        await fetchIncidents();
+      } finally {
+        setStatusUpdating((prev) => ({ ...prev, [incidentId]: false }));
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "incident-analysis-export.csv";
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      setExportError(true);
-    } finally {
-      setExporting(false);
-    }
-  }, []);
+    },
+    [fetchIncidents, fetchSummary],
+  );
 
   // ── Render ───────────────────────────────────────────────────────────────
 
@@ -420,21 +437,27 @@ export default function IncidentsPage() {
               </div>
             </div>
             <button
-              onClick={handleExport}
-              disabled={exporting}
-              className="flex items-center gap-2 rounded-xl bg-[#0069ff] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#0031c4]"
+              onClick={handleRetryList}
+              className="mt-3 rounded-lg bg-red-100 px-4 py-2 text-sm font-medium text-red-800 hover:bg-red-200"
             >
-              {exporting ? "Preparing export…" : "⬇️ Download CSV export"}
+              Retry
             </button>
           </div>
-          {exportError && (
-            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-              <span>We couldn&apos;t prepare the export. Please try again.</span>
-              <button onClick={handleExport} className="rounded-lg bg-red-100 px-3 py-1.5 font-medium hover:bg-red-200">
-                Retry export
-              </button>
-            </div>
-          )}
+        )}
+
+        {/* Empty state */}
+        {listState === "ready" && incidents.length === 0 && (
+          <div className="mt-6 flex flex-col items-center gap-3 py-12">
+            <p className="text-4xl">📭</p>
+            <p className="text-sm text-gray-500">No incidents found.</p>
+            <Link
+              href="/incidents/new"
+              className="text-sm font-medium text-[#0069ff] hover:text-[#0031c4]"
+            >
+              Report the first incident
+            </Link>
+          </div>
+        )}
 
         {/* Table */}
         {listState === "ready" && incidents.length > 0 && (
