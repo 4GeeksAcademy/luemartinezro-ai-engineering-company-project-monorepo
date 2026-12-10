@@ -269,6 +269,69 @@
 
 ---
 
+## Hito 3: Testing Infrastructure ✅
+
+**Objetivo:** Implementar pytest tests unitarios para autenticación (AUTH-088), backoffice (API-042) y Jest tests para utilidades frontend (FE-019).
+
+### Deliverables
+
+| Archivo | Descripción | Estado |
+|---------|-------------|--------|
+| `TESTING.md` | Guía completa de testing con casos, cobertura y cómo ejecutar | ✅ |
+| `services/api/tests/conftest.py` | Fixtures compartidas con TinyDB in-memory, TestClient, usuarios y datos semilla | ✅ |
+| `services/api/tests/auth/test_login.py` | 5 tests: login success, inactive, invalid password, nonexistent, empty | ✅ |
+| `services/api/tests/auth/test_auth_me.py` | 4 tests: authenticated, no token, invalid token, expired token | ✅ |
+| `services/api/tests/auth/test_forgot_password.py` | 3 tests: known email, unknown email (no enumeration), invalid email | ✅ |
+| `services/api/tests/auth/test_reset_password.py` | 4 tests: valid token, token reuse, invalid token, short password | ✅ |
+| `services/api/tests/auth/test_change_password.py` | 4 tests: success, wrong current, short new, unauthenticated | ✅ |
+| `services/api/tests/backoffice/test_suppliers.py` | 16 tests: CRUD + validaciones (country, rate, status, name) | ✅ |
+| `services/api/tests/backoffice/test_incidents.py` | 17 tests: CRUD + lifecycle transitions + summary | ✅ |
+| `uis/backoffice/__tests__/validateClaim.test.ts` | 9 tests: business rules para validateClaim | ✅ |
+| `uis/backoffice/__tests__/calculateDenialRate.test.ts` | 5 tests: denial rate calculation | ✅ |
+| `uis/backoffice/__tests__/findClaimById.test.ts` | 7 tests: linear search edge cases | ✅ |
+
+### Resultados de cobertura
+
+| Módulo | Cobertura |
+|--------|-----------|
+| `app.modules.auth.router` | 100% |
+| `app.modules.auth.service` | 98% |
+| `app.modules.auth.repository` | 97% |
+| `app.modules.auth.schemas` | 100% |
+| `app.core.security` | 92% |
+| `app.routers.suppliers` | 81% |
+| `app.routers.incident_manager` | 96% |
+| `app.models.suppliers` | 95% |
+| `app.models.incident` | 100% |
+| `app.db.incidents` | 82% |
+
+### Resumen de tests
+
+- **53** pytest tests (API) — todos pasando
+- **21** Jest tests (frontend) — todos pasando
+- **Total: 74 tests**
+
+### Decisiones técnicas
+- TinyDB `MemoryStorage` (clase, no instancia) para aislamiento por test
+- Fixtures `autouse` para resetear DB antes de cada test
+- TestClient de FastAPI (httpx subyacente) para test HTTP sin servidor real
+- ts-jest + next/jest para compilar TypeScript en tests frontend
+- Import paths relativos desde backoffice `__tests__/` hasta `src/` raíz
+
+---
+
+## Infraestructura y configuración de despliegue
+
+| Entregable | Estado |
+|------------|--------|
+| [docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md) | Borrador completado; pendiente de revisión y aprobación del CTO |
+
+- Incluye detalles de configuración de servidor, base de datos, dominios, SSL, entorno y despliegue continuo.
+- Define roles y permisos, copias de seguridad, monitoreo y escalado.
+- Verificados enlaces locales y cierre de bloques Markdown. No se implementó código ni se aprobaron nuevos ADRs.
+
+---
+
 ## Propuesta de arquitectura de backend
 
 | Entregable | Estado |
