@@ -287,19 +287,67 @@ services/api/
 
 - Python 3.14+
 - [uv](https://docs.astral.sh/uv/) (gestor de paquetes, recomendado) o `pip`
+- Node.js 20+ y npm (necesarios solo si ejecutas también los frontends)
 
----
+> **Codespace nuevo desde cero:** consulta la sección [Preparación inicial](#preparación-inicial) abajo si es tu primera vez abriendo el repositorio.
 
-## Cómo ejecutar
+## Preparación inicial (Codespace nuevo)
 
-### Versión flat (main.py)
+Si abriste este repositorio por primera vez, sigue estos pasos antes de ejecutar la API:
+
+### 1. Verifica las herramientas
+
+```bash
+python3 --version   # debe ser 3.14+
+uv --version        # debe responder sin error
+```
+
+Si `uv` no está instalado:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source "$HOME/.local/bin/env"
+```
+
+### 2. Instala las dependencias (workspace Python)
+
+```bash
+# Desde la raíz del monorepo
+cd /workspaces/luemartinezro-ai-engineering-company-project-monorepo
+uv sync
+```
+
+### 3. (Opcional) Inicializa la base de datos local
+
+Si arrancas la API por primera vez, la base de datos TinyDB se crea automáticamente. Para sembrar datos de prueba:
+
+```bash
+# Desde services/api/
+cd services/api
+uv run python seed.py
+```
+
+O bien:
+
+```bash
+# Desde la raíz
+uv run --package api python seed.py
+```
+
+### 4. Verifica que la API arranca
 
 ```bash
 cd services/api
 uv run --package api uvicorn app.main:app --reload --port 8000
 ```
 
-### Versión empaquetada (app/)
+Luego abre http://localhost:8000/health — debe responder `{"status": "ok", "version": "0.2.0"}`.
+
+---
+
+## Cómo ejecutar
+
+### En desarrollo (con recarga automática)
 
 ```bash
 cd services/api

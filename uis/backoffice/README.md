@@ -8,6 +8,40 @@
 - Tailwind CSS v4
 - HealthCore Central API (`services/api/`) for authentication, profiles, incidents, suppliers, and other data
 
+## Prerrequisitos
+
+- Node.js 20+ y npm
+- **API HealthCore en ejecución** (ver [services/api/README.md](../../services/api/README.md))
+
+> **Codespace nuevo desde cero:** antes de continuar, asegúrate de haber ejecutado los pasos de preparación del backend. Este frontend depende de la API para login, registro y datos.
+
+## Preparación inicial (Codespace nuevo)
+
+Si abriste este repositorio por primera vez, sigue estos pasos antes de ejecutar el Backoffice:
+
+### 1. Instala las dependencias
+
+```bash
+cd uis/backoffice
+npm install
+```
+
+### 2. Configura las variables de entorno (opcional)
+
+```bash
+cp .env.example .env.local
+```
+
+Edita `.env.local` si necesitas cambiar la URL de la API o del sitio público. Los valores por defecto funcionan en localhost y Codespaces.
+
+### 3. Verifica que la API está corriendo
+
+```bash
+curl -s http://localhost:8000/health
+```
+
+Si la API no responde, arranca el backend primero (ver [services/api/README.md](../../services/api/README.md)).
+
 ## Main routes
 
 | Route | Description | Access |
@@ -26,8 +60,9 @@ Run the API and Backoffice in separate terminals. Install dependencies only insi
 ### 1. Start the API
 
 ```bash
+# Desde la raíz del monorepo
 cd services/api
-uv sync
+uv sync                    # solo la primera vez
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
@@ -37,7 +72,7 @@ The API health endpoint is [http://localhost:8000/health](http://localhost:8000/
 
 ```bash
 cd uis/backoffice
-npm install
+npm install                # solo la primera vez
 npm run dev -- --hostname 0.0.0.0 --port 3000
 ```
 

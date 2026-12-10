@@ -6,9 +6,72 @@
 
 ---
 
+## Preparación inicial (Codespace nuevo)
+
+Si abriste este repositorio en un Codespace por primera vez, **no asumas que las herramientas están instaladas**. Sigue estos pasos antes de ejecutar cualquier test.
+
+### 1. Verifica las herramientas necesarias
+
+```bash
+# Python 3.14+
+python3 --version
+
+# uv (gestor de paquetes Python)
+uv --version
+
+# Node.js 20+
+node --version
+
+# npm
+npm --version
+```
+
+Si alguna falta, instálala antes de continuar:
+
+```bash
+# uv (Linux/Mac)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source "$HOME/.local/bin/env"
+
+# Node.js (vía nvm, recomendado)
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+source "$HOME/.bashrc"
+nvm install 20
+```
+
+### 2. Instala dependencias del backend (Python / FastAPI)
+
+Desde la **raíz del repositorio**:
+
+```bash
+# Sincroniza el workspace de uv (instala el paquete api + dev dependencies)
+uv sync
+```
+
+Esto instala:
+- El paquete `api` (FastAPI, TinyDB, JWT, bcrypt, etc.)
+- Las dependencias de desarrollo (`pytest`, `pytest-cov`, `httpx`)
+
+> **¿Por qué `uv sync` desde la raíz?**  
+> El monorepo usa un workspace `uv` con `pyproject.toml` raíz y `services/api/` como miembro.  
+> Las dependencias de desarrollo (`dev`) están declaradas en el `pyproject.toml` raíz.  
+> `uv sync` desde la raíz instala todo en un solo paso.
+
+### 3. Instala dependencias del frontend (TypeScript / Jest)
+
+```bash
+cd uis/backoffice
+npm install
+cd ../..
+```
+
+Esto instala Jest, ts-jest, TypeScript y las type definitions necesarias.
+
+---
+
 ## How to Run
 
-All commands are run from the **repository root** (`/workspaces/luemartinezro-ai-engineering-company-project-monorepo`).
+All commands are run from the **repository root** (`/workspaces/luemartinezro-ai-engineering-company-project-monorepo`) unless noted otherwise.
 
 ### Python / FastAPI tests (auth + backoffice)
 
@@ -22,6 +85,8 @@ uv run pytest services/api/tests/ --cov=app.modules.auth --cov=app.modules.users
 # Run all API tests with full coverage report
 uv run pytest services/api/tests/ --cov=app --cov-report=term-missing -v
 ```
+
+> **Nota:** Los tests de la API usan TinyDB en memoria (`MemoryStorage`), no requieren que el servidor FastAPI esté corriendo ni necesitan variables de entorno especiales. Los valores por defecto de `settings.py` (como `JWT_SECRET_KEY`) son suficientes.
 
 ### TypeScript / Jest tests (frontend)
 
