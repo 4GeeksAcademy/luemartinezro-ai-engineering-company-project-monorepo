@@ -42,6 +42,9 @@ export default function BackofficeNavigation() {
       <span className="text-gray-300" aria-hidden="true">|</span>
       <Link href="/suppliers" className={linkClass("/suppliers")}>Suppliers</Link>
       <span className="text-gray-300" aria-hidden="true">|</span>
+      <Link href="/backoffice/inventory/products" className={linkClass("/backoffice/inventory/products")}>Inventory</Link>
+      <Link href="/backoffice/inventory/orders" className={linkClass("/backoffice/inventory/orders")}>Orders</Link>
+      <span className="text-gray-300" aria-hidden="true">|</span>
       {authenticated ? (
         <>
           <Link href="/account/profile" className={linkClass("/account/profile")}>Profile</Link>

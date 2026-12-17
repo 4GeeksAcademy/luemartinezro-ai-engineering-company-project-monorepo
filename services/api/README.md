@@ -232,6 +232,18 @@ services/api/
 | `GET` | `/departments/{id}` | ✅ | Detalle de un departamento |
 | `GET` | `/departments/{id}/kpis` | ✅ | KPIs de un departamento |
 
+### Inventario de suministros médicos (protegido)
+
+| Método | Ruta | Auth | Descripción |
+|--------|------|------|-------------|
+| `GET` | `/inventory/products` | ✅ | Listar productos con `current_stock` y `min_stock` |
+| `GET` | `/inventory/products/{id}` | ✅ | Detalle de un producto (404 si no existe) |
+| `POST` | `/inventory/orders/inbound` | ✅ | Registrar entrada (suma stock, 201) |
+| `POST` | `/inventory/orders/outbound` | ✅ | Registrar salida (resta stock; 400 si el stock es insuficiente) |
+| `GET` | `/inventory/orders` | ✅ | Historial de pedidos (más recientes primero) |
+
+`seed.py` carga productos iniciales en la tabla TinyDB `inventory_products` si está vacía.
+
 ---
 
 ## Modelo de datos

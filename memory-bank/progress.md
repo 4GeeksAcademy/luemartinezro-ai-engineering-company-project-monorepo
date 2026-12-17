@@ -1,7 +1,7 @@
 # Progress — HealthCore Digital
 
 > Estado actual del desarrollo, decisiones recientes y próximos pasos.
-> Actualizado: 2026-11-20
+> Actualizado: 2026-12-17
 
 ---
 
@@ -266,6 +266,16 @@
 - Añadida `/account/profile`: consulta `GET /profiles/me` al entrar; guarda con `PUT`, actualiza el estado con su respuesta y vuelve a consultar `GET` para confirmar los datos sin recarga.
 - Los enlaces a la web pública usan `NEXT_PUBLIC_WEBSITE_URL` o derivan el puerto 3002 para localhost/Codespaces. La derivación del API de Codespaces ya reemplaza cualquier sufijo de puerto, no solo 3000.
 - Validación: `npm run build` completó incluyendo registro/perfil. `npm run lint` sigue bloqueado por un error circular en la configuración ESLint/`eslint-config-next` existente. El reporte inicial no indicó ruta ni mensaje exacto de hidratación; se eliminó el posible mismatch de auth de navegación, pero la causa histórica debe confirmarse con el mensaje de consola original.
+
+---
+
+## Hito 5: Backoffice — Gestión de inventario ✅ (2026-12-17)
+
+- **Dominio:** "productos" = suministros médicos (`name`, `sku`, `unit`, `category`, `supplier`, `min_stock`, `current_stock`). El BRIEFING no define entidad de producto; decisión confirmada con el desarrollador. `supplier` es el nombre (string) de un proveedor sembrado, no un FK.
+- **Backend:** `services/api/app/models/inventory.py`, `app/routers/inventory.py` (prefijo `/inventory`, todo protegido con `get_current_user`). Tablas TinyDB `inventory_products` e `inventory_orders`. Salida con stock insuficiente → 400 con `detail` legible. `user_uuid` = id entero del usuario como string (no hay UUID en el modelo de usuario). Seed de 7 productos en `seed.py`. Tests: `tests/test_inventory.py` (6 ✅; requiere `uv sync --all-groups`).
+- **Frontend:** `uis/backoffice/lib/inventory.ts` centraliza las llamadas (Bearer de `sessionStorage`, `ApiError` con el `detail` de la API, 401 → limpia token y redirige a `/login`). No usa `authFetch` porque éste oculta el mensaje de la API. Override opcional `NEXT_PUBLIC_INVENTORY_API_URL`; por defecto usa el proxy `/api/healthcore`.
+- **Rutas:** `/backoffice/inventory/products` (umbrales: 0 rojo, ≤ `min_stock` ámbar, resto verde), `/backoffice/inventory/orders/inbound`, `/backoffice/inventory/orders/outbound` (stock disponible reactivo, aviso cliente si cantidad > stock, 400 inline bajo cantidad), `/backoffice/inventory/orders` (solo lectura). Protección vía `ClientLayout`/`AuthGuard` existentes.
+- **Validación:** `npx tsc --noEmit` limpio. ESLint sigue bloqueado por el error circular de configuración existente.
 
 ---
 

@@ -18,6 +18,12 @@
 | `/account/profile` | Ver/editar el perfil del usuario autenticado | Requiere iniciar sesión |
 | `/incidents` | Análisis de incidentes | Requiere iniciar sesión |
 | `/suppliers` | Directorio y gestión de proveedores | Requiere iniciar sesión |
+| `/backoffice/inventory/products` | Stock de suministros médicos con indicadores de stock bajo | Requiere iniciar sesión |
+| `/backoffice/inventory/orders/inbound` | Registrar pedido de entrada (entrega recibida) | Requiere iniciar sesión |
+| `/backoffice/inventory/orders/outbound` | Registrar pedido de salida (consumo) mostrando el stock disponible | Requiere iniciar sesión |
+| `/backoffice/inventory/orders` | Historial de pedidos (solo lectura) | Requiere iniciar sesión |
+
+Opcional: `NEXT_PUBLIC_INVENTORY_API_URL=http://localhost:8000` hace que las páginas de inventario llamen a la API directamente en lugar del proxy `/api/healthcore`.
 
 ## Ejecución local
 

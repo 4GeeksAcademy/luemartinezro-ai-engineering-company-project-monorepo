@@ -116,8 +116,37 @@ INITIAL_SUPPLIERS: list[dict] = [
 ]
 
 
+# ── Initial medical supply products (suppliers match INITIAL_SUPPLIERS) ──
+
+INITIAL_PRODUCTS: list[dict] = [
+    {"name": "Nitrile Examination Gloves (M)", "sku": "MS-GLV-NIT-M", "unit": "box of 100", "category": "medical_supplies", "supplier": "MedSupply Texas LLC", "min_stock": 40, "current_stock": 120},
+    {"name": "Disposable Syringe 5 ml", "sku": "MS-SYR-5ML", "unit": "box of 100", "category": "medical_supplies", "supplier": "London Medical Supplies", "min_stock": 30, "current_stock": 25},
+    {"name": "Sterile Gauze Pads 10x10 cm", "sku": "MS-GZE-1010", "unit": "pack of 50", "category": "medical_supplies", "supplier": "MedSupply Texas LLC", "min_stock": 20, "current_stock": 0},
+    {"name": "Paracetamol 500 mg", "sku": "PH-PCM-500", "unit": "box of 24", "category": "pharmaceuticals", "supplier": "PharmaCare Solutions", "min_stock": 50, "current_stock": 200},
+    {"name": "Amoxicillin 500 mg", "sku": "PH-AMX-500", "unit": "box of 21", "category": "pharmaceuticals", "supplier": "UK Pharma Distributors", "min_stock": 30, "current_stock": 35},
+    {"name": "Digital Thermometer", "sku": "ME-THM-DIG", "unit": "unit", "category": "medical_equipment", "supplier": "HealthTech Equipment", "min_stock": 10, "current_stock": 18},
+    {"name": "Patient Intake Forms", "sku": "AD-FRM-INT", "unit": "pack of 500", "category": "administrative", "supplier": "OfficePro Admin Supplies", "min_stock": 5, "current_stock": 12},
+]
+
+
+def seed_products() -> None:
+    """Load initial inventory products if the products table is empty."""
+    from app.db.tinydb import get_table
+    from app.models.inventory import ProductCreate
+    from app.routers.inventory import PRODUCTS_TABLE
+
+    table = get_table(PRODUCTS_TABLE)
+    if len(table) > 0:
+        print(f"Inventory already contains {len(table)} products. Skipping seed.")
+        return
+    for data in INITIAL_PRODUCTS:
+        table.insert(ProductCreate(**data).model_dump(mode="json"))
+    print(f"✅ Inventory seeding complete. {len(INITIAL_PRODUCTS)} product(s) inserted.")
+
+
 def main() -> None:
     """Run the seeder: load initial suppliers if the database is empty."""
+    seed_products()
     try:
         if not is_empty():
             print(f"Database already contains {len(suppliers_table)} suppliers. Skipping seed.")

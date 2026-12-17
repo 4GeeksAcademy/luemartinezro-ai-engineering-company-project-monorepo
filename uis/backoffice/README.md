@@ -34,6 +34,8 @@ cp .env.example .env.local
 
 Edita `.env.local` si necesitas cambiar la URL de la API o del sitio público. Los valores por defecto funcionan en localhost y Codespaces.
 
+Optional: `NEXT_PUBLIC_INVENTORY_API_URL=http://localhost:8000` makes the inventory pages call the API directly instead of the `/api/healthcore` proxy.
+
 ### 3. Verifica que la API está corriendo
 
 ```bash
@@ -52,6 +54,10 @@ Si la API no responde, arranca el backend primero (ver [services/api/README.md](
 | `/account/profile` | View/edit the signed-in user's profile | Requires login |
 | `/incidents` | Incident analysis | Requires login |
 | `/suppliers` | Supplier directory and management | Requires login |
+| `/backoffice/inventory/products` | Medical supply stock with low-stock indicators | Requires login |
+| `/backoffice/inventory/orders/inbound` | Register an inbound order (delivery received) | Requires login |
+| `/backoffice/inventory/orders/outbound` | Register an outbound order (consumption/exit) with available stock shown | Requires login |
+| `/backoffice/inventory/orders` | Read-only order history | Requires login |
 
 ## Run locally
 
