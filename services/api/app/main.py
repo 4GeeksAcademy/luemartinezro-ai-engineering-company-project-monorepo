@@ -16,11 +16,15 @@ from app.modules.auth.router import router as auth_router
 from app.modules.profiles.router import router as profiles_router
 from app.modules.users.router import router as users_router
 from app.models.schemas import HealthResponse
-from app.routers import clinics, departments, incidents, suppliers
+from app.db.inventory import create_all_tables
+from app.routers import clinics, departments, incidents, inventory, suppliers
 from app.routers.incident_manager import router as incident_manager_router
 
 # ── Ensure the TinyDB data directory exists before any request ──
 init_db()
+
+# ── Create SQLModel tables in Supabase on startup ──
+create_all_tables()
 
 app = FastAPI(
     title=settings.API_TITLE,
@@ -70,6 +74,7 @@ app.include_router(users_router)
 app.include_router(profiles_router)
 app.include_router(incidents.router)
 app.include_router(suppliers.router)
+app.include_router(inventory.router)
 
 
 def start() -> None:

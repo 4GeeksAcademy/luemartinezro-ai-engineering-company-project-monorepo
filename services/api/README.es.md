@@ -1,76 +1,82 @@
 # HealthCore Central API
 
 > **Ruta:** `services/api/`  
-> API centralizada de HealthCore, construida con FastAPI + TinyDB + JWT Auth.
+> API centralizada de HealthCore, construida con FastAPI + **doble base de datos** (TinyDB para auth + Supabase PostgreSQL para inventario/órdenes).
 
 ---
 
 ## Propósito
 
-Proporcionar una API unificada que exponga datos de pacientes, citas, facturación, clínicas y personal de HealthCore, consumiendo desde los sistemas EHR existentes y sirviendo a los frontends (web pública, backoffice, talent pipeline tracker).
+Proporcionar una API unificada que exponga datos de pacientes, citas, facturación, clínicas, personal, **proveedores** y **gestión de inventario** de HealthCore, consumiendo desde los sistemas EHR existentes y sirviendo a los frontends (web pública, backoffice, talent pipeline tracker).
 
 ---
 
 ## Stack
 
-| Componente | Tecnología |
-|-----------|------------|
-| Framework | **FastAPI** (Python 3.14+) |
-| Autenticación | JWT stateless (`python-jose` + `bcrypt`) |
-| Base de datos | TinyDB (usuarios y perfiles) |
-| Datos de negocio | En memoria (clínicas, departamentos) |
-| Configuración | `pydantic-settings` + `.env` |
-| Documentación | Swagger UI (OpenAPI) en `/docs` |
-| Ejecución | `uvicorn app.main:app --reload` |
+| Componente         | Tecnología                                                              |
+|--------------------|-------------------------------------------------------------------------|
+| Framework          | **FastAPI** (Python 3.14+)                                              |
+| Base de datos Auth | **TinyDB** (JSON embebido — usuarios, perfiles, reset tokens)           |
+| Base de datos Negocio | **Supabase PostgreSQL** (SQLModel/SQLAlchemy — inventario, órdenes)  |
+| ORM                | **SQLModel 0.0.51** (SQLAlchemy 2.1 + Pydantic v2)                     |
+| Validación         | **Pydantic v2** con Enums, field validators, modelos separados I/O      |
+| Documentación      | Swagger UI (OpenAPI) en `/docs`                                         |
+| Ejecución          | `uv run --package api uvicorn app.main:app --reload`                    |
 
 ---
 
-## Arquitectura: Monolito modular por capas
+## Arquitectura: Monolito modular con doble base de datos
 
-La API sigue una **arquitectura en capas** dentro de un **monolito modular**, donde cada dominio de negocio vive en su propio módulo con separación clara de responsabilidades.
+La API sigue una **arquitectura en capas** dentro de un **monolito modular**. La autenticación y gestión de usuarios usan TinyDB (JSON embebido), mientras que el módulo de inventario usa **Supabase PostgreSQL** con SQLModel.
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                     FASTAPI APPLICATION                      │
-├─────────────────────────────────────────────────────────────┤
-│                     main.py (composición)                     │
-│  ┌─────────────────────────────────────────────────────────┐ │
-│  │                    CAPA ROUTER                           │ │
-│  │  (Contratos HTTP, validación, dependencias de seguridad) │ │
-│  │                                                          │ │
-│  │  /auth     /users    /profiles   /clinics   /departments │ │
-│  └────────────────────────┬────────────────────────────────┘ │
-│                           │                                  │
-│  ┌────────────────────────▼────────────────────────────────┐ │
-│  │                   CAPA SERVICE                           │ │
-│  │   (Reglas de negocio, transiciones, coordinación)        │ │
-│  │                                                          │ │
-│  │  AuthService  UserService  ProfileService                │ │
-│  └────────────────────────┬────────────────────────────────┘ │
-│                           │                                  │
-│  ┌────────────────────────▼────────────────────────────────┐ │
-│  │                 CAPA REPOSITORY                          │ │
-│  │   (Persistencia — TinyDB para User/Profile)              │ │
-│  │                                                          │ │
-│  │  UserRepository  ProfileRepository                       │ │
-│  └────────────────────────┬────────────────────────────────┘ │
-│                           │                                  │
-│  ┌────────────────────────▼────────────────────────────────┐ │
-│  │              CAPA INFRAESTRUCTURA / CORE                 │ │
-│  │   (Seguridad, configuración, errores, base de datos)    │ │
-│  │                                                          │ │
-│  │  settings.py  security.py  errors.py  tinydb.py          │ │
-│  └─────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                           FASTAPI APPLICATION                           │
+├─────────────────────────────────────────────────────────────────────────┤
+│                          main.py (composición)                          │
+│  ┌──────────────────────────────────────────────────────────────────┐   │
+│  │                         CAPA ROUTER                               │   │
+│  │   (Contratos HTTP, validación, dependencias de seguridad)         │   │
+│  │                                                                   │   │
+│  │  /auth   /users   /profiles   /clinics   /departments             │   │
+│  │  /suppliers   /incidents   /inventory                             │   │
+│  └────────────────────────┬─────────────────────────────────────────┘   │
+│                           │                                             │
+│  ┌────────────────────────▼─────────────────────────────────────────┐   │
+│  │                        CAPA SERVICE                               │   │
+│  │    (Reglas de negocio, transiciones, coordinación)                │   │
+│  │                                                                   │   │
+│  │  AuthService  UserService  ProfileService                         │   │
+│  └────────────────────────┬─────────────────────────────────────────┘   │
+│                           │                                             │
+│  ┌────────────────────────▼─────────────────────────────────────────┐   │
+│  │                      CAPA REPOSITORY                              │   │
+│  │    (Persistencia — TinyDB para User/Profile, SQLModel para Inventario) │
+│  │                                                                   │   │
+│  │  UserRepository  ProfileRepository                                │   │
+│  └────────────────────────┬─────────────────────────────────────────┘   │
+│                           │                                             │
+│  ┌────────────────────────▼─────────────────────────────────────────┐   │
+│  │                  CAPA INFRAESTRUCTURA / CORE                      │   │
+│  │   (Seguridad, configuración, errores, conexiones a BD)           │   │
+│  │                                                                   │   │
+│  │  settings.py  security.py  errors.py  tinydb.py  inventory.py     │   │
+│  └──────────────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────────────┘
 
-         ┌──────────────────────────────┐
-         │        PERSISTENCIA          │
-         │                              │
-         │  TinyDB ── users.json        │
-         │        ── profiles.json      │
-         │                              │
-         │  Memoria ── clinics, depts   │
-         └──────────────────────────────┘
+         ┌───────────────────────────────────┐
+         │          PERSISTENCIA              │
+         │                                   │
+         │  TinyDB ── users.json             │
+         │        ── profiles.json           │
+         │        ── reset_tokens.json       │
+         │                                   │
+         │  Supabase Pg ── medical_supply   │
+         │              ── inbound_order     │
+         │              ── outbound_order    │
+         │                                   │
+         │  Memoria ── clinics, depts        │
+         └───────────────────────────────────┘
 ```
 
 ### Capas
@@ -79,36 +85,43 @@ La API sigue una **arquitectura en capas** dentro de un **monolito modular**, do
 |------|----------------|
 | **Router** | Valida contratos HTTP, aplica dependencias (`get_current_user`), invoca servicios y mapea respuestas |
 | **Service** | Contiene las reglas de negocio: hashing de contraseñas, verificación de duplicados, autorización por rol |
-| **Repository** | Operaciones CRUD contra TinyDB; encapsula el acceso a datos |
-| **Core** | Configuración tipada (`settings.py`), seguridad JWT y bcrypt (`security.py`), excepciones reutilizables (`errors.py`), instancia de TinyDB (`tinydb.py`) |
+| **Repository** | Operaciones CRUD contra TinyDB o SQLModel; encapsula el acceso a datos |
+| **Core** | Configuración tipada (`settings.py`), seguridad JWT y bcrypt (`security.py`), excepciones reutilizables (`errors.py`), conexiones a BD (`tinydb.py`, `inventory.py`) |
+
+### Arquitectura de doble base de datos
+
+| Base de datos     | Propósito                          | Tecnología                      |
+|-------------------|------------------------------------|---------------------------------|
+| **TinyDB**        | Usuarios, perfiles, reset tokens   | JSON embebido (archivo)         |
+| **Supabase PG**   | Insumos médicos, órdenes de entrada, órdenes de salida | SQLModel / SQLAlchemy 2.1 + psycopg2 |
 
 ### Flujo de autenticación
 
 ```
-Cliente                    API (FastAPI)
-  │                           │
-  │  POST /auth/login         │
-  │  {email, password}        │
-  │ ───────────────────────►  │
-  │                           ├── AuthService.authenticate()
-  │                           │     ├── UserRepository.get_by_email()
-  │                           │     └── bcrypt.checkpw()
-  │                           ├── create_access_token(subject=user_id)
-  │  ◄─────────────────────── │
-  │  {access_token,           │
-  │   token_type: "bearer"}   │
-  │                           │
-  │  GET /clinics             │
-  │  Authorization:           │
-  │  Bearer <token>           │
-  │ ───────────────────────►  │
-  │                           ├── Depends(get_current_user)
-  │                           │     ├── decode_access_token()
-  │                           │     ├── UserRepository.get_by_id()
-  │                           │     └── verifica is_active
-  │                           ├── (ruta protegida continúa)
-  │  ◄─────────────────────── │
-  │  200 OK + datos           │
+Cliente                      API (FastAPI)
+  │                             │
+  │  POST /auth/login           │
+  │  {email, password}          │
+  │ ───────────────────────►    │
+  │                             ├── AuthService.authenticate()
+  │                             │     ├── UserRepository.get_by_email()
+  │                             │     └── bcrypt.checkpw()
+  │                             ├── create_access_token(subject=user_id)
+  │  ◄───────────────────────   │
+  │  {access_token,             │
+  │   token_type: "bearer"}     │
+  │                             │
+  │  GET /inventory/products    │
+  │  Authorization:             │
+  │  Bearer <token>             │
+  │ ───────────────────────►    │
+  │                             ├── Depends(get_current_user)
+  │                             │     ├── decode_access_token()
+  │                             │     ├── UserRepository.get_by_id()
+  │                             │     └── verifica is_active
+  │                             ├── (ruta protegida continúa con sesión Supabase)
+  │  ◄───────────────────────   │
+  │  200 OK + datos inventario  │
 ```
 
 ---
@@ -121,6 +134,7 @@ services/api/
 ├── .env.example                  # Plantilla de variables de entorno
 ├── main.py                       # Compatibilidad: reexporta app.main:app
 ├── seed.py                       # Carga inicial de proveedores
+├── seed_inventory.py             # Carga inicial de insumos médicos (Supabase PG)
 ├── pyproject.toml                # Proyecto Python (uv)
 ├── README.md                     # Este archivo
 ├── data/
@@ -135,7 +149,8 @@ services/api/
     │   ├── __init__.py
     │   ├── settings.py           # Config tipada (pydantic-settings + .env)
     │   ├── security.py           # bcrypt, JWT create/decode, get_current_user
-    │   └── errors.py             # Helpers HTTPException (401, 403, 404, 409)
+    │   ├── errors.py             # Helpers HTTPException (401, 403, 404, 409)
+    │   └── inventory.py          # Conexión asíncrona a Supabase PostgreSQL + session
     │
     ├── db/                       # ▲ Capa de persistencia
     │   ├── __init__.py
@@ -161,11 +176,18 @@ services/api/
     │   │   ├── service.py        # CRUD + hash + validaciones + auto-creación perfil
     │   │   └── router.py         # POST/GET/PUT/DELETE /users
     │   │
-    │   └── profiles/             # Perfiles vinculados 1:1 a usuarios
-    │       ├── schemas.py        # ProfileCreate, ProfileUpdate, ProfileResponse
-    │       ├── repository.py     # TinyDB: operaciones por user_id
-    │       ├── service.py        # Lógica de perfil + auto-creación
-    │       └── router.py         # GET/PUT /profiles/me
+    │   ├── profiles/             # Perfiles vinculados 1:1 a usuarios
+    │   │   ├── schemas.py        # ProfileCreate, ProfileUpdate, ProfileResponse
+    │   │   ├── repository.py     # TinyDB: operaciones por user_id
+    │   │   ├── service.py        # Lógica de perfil + auto-creación
+    │   │   └── router.py         # GET/PUT /profiles/me
+    │   │
+    │   └── inventory/            # ▲ NUEVO: Gestión de inventario (Supabase PG)
+    │       ├── __init__.py
+    │       ├── schemas.py        # Pydantic: MedicalSupplyCreate/Update, InboundOrderCreate, OutboundOrderCreate
+    │       ├── models.py         # SQLModel: MedicalSupply, InboundOrder, OutboundOrder
+    │       ├── service.py        # Lógica de stock calculado, registro de órdenes
+    │       └── router.py         # CRUD /inventory/products + /inventory/orders
     │
     ├── models/                   # Schemas compartidos (legacy)
     │   ├── __init__.py
@@ -174,8 +196,8 @@ services/api/
     └── routers/                  # Routers legacy (ahora protegidos)
         ├── __init__.py
         ├── clinics.py            # Endpoints protegidos con Depends(get_current_user)
-      ├── departments.py        # Endpoints protegidos con Depends(get_current_user)
-      └── suppliers.py          # CRUD de proveedores
+        ├── departments.py        # Endpoints protegidos con Depends(get_current_user)
+        └── suppliers.py          # CRUD de proveedores
 ```
 
 ---
@@ -231,6 +253,18 @@ services/api/
 | `GET` | `/departments/{id}` | ✅ | Detalle de un departamento |
 | `GET` | `/departments/{id}/kpis` | ✅ | KPIs de un departamento |
 
+### Inventario (protegido — Supabase PostgreSQL)
+
+| Método | Ruta | Auth | Descripción |
+|--------|------|------|-------------|
+| `GET` | `/inventory/products` | ✅ | Listar todos los insumos médicos |
+| `POST` | `/inventory/products` | ✅ | Crear un nuevo insumo (SKU único) |
+| `GET` | `/inventory/products/{id}` | ✅ | Obtener un insumo por ID |
+| `PUT` | `/inventory/products/{id}` | ✅ | Actualizar un insumo |
+| `POST` | `/inventory/products/{product_id}/inbound` | ✅ | Registrar orden de entrada (aumenta stock) |
+| `POST` | `/inventory/products/{product_id}/outbound` | ✅ | Registrar orden de salida (reduce stock) |
+| `GET` | `/inventory/orders` | ✅ | Listar órdenes (filtro opcional por tipo: `inbound`/`outbound` y `product_id`) |
+
 ---
 
 ## Modelo de datos
@@ -266,6 +300,46 @@ services/api/
 | `expires_at` | `str` | ISO 8601 timestamp de expiración |
 | `used` | `bool` | `false` por defecto; se marca `true` tras el primer uso |
 
+### MedicalSupply (SQLModel — Supabase PostgreSQL)
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| `id` | `int` (autogenerado) | Identificador único |
+| `sku` | `str` (único) | Código SKU del insumo (ej. `GAUZE-4X4`) |
+| `name` | `str` | Nombre descriptivo del insumo |
+| `description` | `str` (opcional) | Descripción detallada |
+| `category` | `str` | Categoría (ej. `Wound Care`, `PPE`, `Diagnostic`) |
+| `unit` | `str` | Unidad de medida (ej. `box`, `unit`, `roll`) |
+| `minimum_stock` | `int` | Stock mínimo para alertas |
+| `unit_price` | `Decimal` | Precio unitario |
+| `is_active` | `bool` | Si el insumo está activo |
+| `created_at` | `datetime` | Fecha de creación |
+| `updated_at` | `datetime` | Fecha de última actualización |
+
+> **Nota:** `current_stock` no se almacena directamente. Se calcula como `SUM(quantity de órdenes inbound) - SUM(quantity de órdenes outbound)`.
+
+### InboundOrder (SQLModel — Supabase PostgreSQL)
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| `id` | `int` (autogenerado) | Identificador único |
+| `product_id` | `int` | FK a MedicalSupply |
+| `quantity` | `int` | Cantidad recibida |
+| `received_by` | `str` | Persona que recibe |
+| `notes` | `str` (opcional) | Notas adicionales |
+| `created_at` | `datetime` | Fecha de recepción |
+
+### OutboundOrder (SQLModel — Supabase PostgreSQL)
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| `id` | `int` (autogenerado) | Identificador único |
+| `product_id` | `int` | FK a MedicalSupply |
+| `quantity` | `int` | Cantidad despachada |
+| `issued_by` | `str` | Persona que despacha |
+| `notes` | `str` (opcional) | Notas adicionales |
+| `created_at` | `datetime` | Fecha de despacho |
+
 ---
 
 ## Seguridad
@@ -279,6 +353,7 @@ services/api/
 - **Reset tokens de un solo uso** — se almacenan como hash SHA-256 y se invalidan tras el primer uso o expiración
 - **Anti-enumeración** — `POST /auth/forgot-password` siempre retorna 200, tanto si el email existe como si no
 - **401** para solicitudes no autenticadas; **403** para acceso no autorizado; **409** para conflictos (email duplicado)
+- **Manejador global de excepciones** — errores de integridad en Supabase (SKU duplicado) retornan 409 con mensaje descriptivo
 
 ---
 
@@ -286,6 +361,7 @@ services/api/
 
 - Python 3.14+
 - [uv](https://docs.astral.sh/uv/) (gestor de paquetes)
+- Acceso a Supabase PostgreSQL (la URL debe configurarse en `DATABASE_URL`)
 
 ---
 
@@ -298,12 +374,24 @@ cd services/api
 # 2. Configurar variables de entorno
 cp .env.example .env
 # Editar .env con los valores deseados
+# Asegúrate de incluir DATABASE_URL para Supabase PostgreSQL
 
 # 3. Instalar dependencias (con uv)
 uv sync
 
 # 4. Iniciar servidor
 uv run --package api uvicorn app.main:app --reload --port 8000
+```
+
+La documentación interactiva estará disponible en:
+- Swagger UI: http://localhost:8000/docs
+- ReDoc: http://localhost:8000/redoc
+
+### Carga inicial de datos de inventario
+
+```bash
+# Poblar la base de datos con insumos médicos de ejemplo
+uv run --package api python seed_inventory.py
 ```
 
 La documentación interactiva estará disponible en:
@@ -449,7 +537,7 @@ curl -s -o /dev/null -w "HTTP %{http_code}" -X POST "http://localhost:8000/auth/
 # → 400
 ```
 
-## Pruebas rápidas (endpoints legacy - ahora protegidos)
+## Pruebas rápidas
 
 ```bash
 # Health check (público)
@@ -472,6 +560,50 @@ curl http://localhost:8000/clinics/country/GB \
 # KPIs de Compliance (protegido)
 curl http://localhost:8000/departments/compliance/kpis \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+
+# --- Inventario (requiere DATABASE_URL configurada y seed_inventory.py ejecutado) ---
+
+# Listar insumos médicos
+curl http://localhost:8000/inventory/products \
+  -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+
+# Crear un insumo
+curl -s -X POST "http://localhost:8000/inventory/products" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{
+    "sku": "GAUZE-4X4",
+    "name": "Gauze 4x4",
+    "description": "Sterile gauze 4x4 inches",
+    "category": "Wound Care",
+    "unit": "box",
+    "minimum_stock": 10,
+    "unit_price": 5.99
+  }' | python3 -m json.tool
+
+# Registrar orden de entrada (aumenta stock)
+PRODUCT_ID=1
+curl -s -X POST "http://localhost:8000/inventory/products/$PRODUCT_ID/inbound" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"quantity": 100, "received_by": "Admin", "notes": "Initial stock"}' | python3 -m json.tool
+
+# Registrar orden de salida (reduce stock)
+curl -s -X POST "http://localhost:8000/inventory/products/$PRODUCT_ID/outbound" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"quantity": 5, "issued_by": "Nurse John", "notes": "Floor restock"}' | python3 -m json.tool
+
+# Listar órdenes
+curl "http://localhost:8000/inventory/orders" \
+  -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+
+# SKU duplicado → 409
+curl -s -o /dev/null -w "HTTP %{http_code}" -X POST "http://localhost:8000/inventory/products" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"sku": "GAUZE-4X4", "name": "Duplicate", "category": "Wound Care", "unit": "box", "minimum_stock": 1, "unit_price": 1.0}'
+# → 409
 ```
 
 ---
@@ -487,6 +619,9 @@ curl http://localhost:8000/departments/compliance/kpis \
 | `CORS_ORIGINS` | Orígenes permitidos (CORS) | `*` |
 | `RESEND_API_KEY` | API Key de Resend para envío de emails transaccionales | `""` (sin clave: los emails se simulan en consola) |
 | `RESET_TOKEN_EXPIRE_MINUTES` | Minutos de validez del token de reset de contraseña | `30` |
+| `DATABASE_URL` | URL de conexión a Supabase PostgreSQL (usar esquema `postgresql+psycopg2://`) | — |
+
+> **Nota:** `DATABASE_URL` debe usar el esquema `postgresql+psycopg2://` (no `postgresql://`) porque SQLAlchemy 2.1 usa psycopg v3 por defecto, y la conexión requiere explícitamente psycopg2.
 
 ---
 
@@ -498,6 +633,48 @@ Todos los datos servidos por la API provienen de `CONTEXT.md` en la raíz del mo
 - Métricas operativas (no-show rate, denial rate, tiempo de contratación, etc.)
 
 Los datos de **usuarios y perfiles** se almacenan exclusivamente en **TinyDB** (tablas `users` y `profiles` dentro de `data/tinydb.json`).
+
+---
+
+## Testing
+
+El conjunto de pruebas consta de **76 tests** que cubren autenticación, CRUD de usuarios/perfiles, datos de negocio e inventario.
+
+```bash
+# Ejecutar todos los tests
+cd services/api
+uv run pytest -v
+
+# Tests específicos de inventario (23 tests)
+uv run pytest tests/backoffice/test_inventory.py -v
+
+# Tests de autenticación
+uv run pytest tests/test_auth.py -v
+
+# Con cobertura
+uv run pytest --cov=app -v
+```
+
+### Tests de inventario
+
+Los 23 tests del módulo de inventario verifican:
+
+| Test | Descripción |
+|------|-------------|
+| `test_list_products_empty` | Listar productos cuando no hay ninguno |
+| `test_create_product` | Crear un insumo médico válido |
+| `test_create_product_duplicate_sku` | SKU duplicado → 409 |
+| `test_get_product` | Obtener insumo por ID |
+| `test_get_product_not_found` | ID inexistente → 404 |
+| `test_update_product` | Actualizar nombre y precio |
+| `test_update_product_not_found` | Actualizar ID inexistente → 404 |
+| `test_inbound_order` | Registrar orden de entrada (aumenta stock) |
+| `test_inbound_order_product_not_found` | Entrada con producto inexistente → 404 |
+| `test_outbound_order` | Registrar orden de salida (reduce stock) |
+| `test_outbound_order_product_not_found` | Salida con producto inexistente → 404 |
+| `test_list_orders_empty` | Listar órdenes cuando no hay ninguna |
+| `test_list_orders_after_transactions` | Listar órdenes después de movimientos |
+| `test_list_orders_filter_by_type` | Filtrar órdenes por tipo (inbound/outbound) |
 
 ---
 

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     """Application settings — override any field via environment variable."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=Path(__file__).resolve().parent.parent.parent / ".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
     )
@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # If not set, the reset link is derived from the incoming request's
     # base URL by replacing the API port (8000) with the frontend port (3001).
     FRONTEND_URL: str = ""
+
+    # ── Supabase / PostgreSQL (inventory) ──
+    DATABASE_URL: str = ""
 
 
 settings = Settings()

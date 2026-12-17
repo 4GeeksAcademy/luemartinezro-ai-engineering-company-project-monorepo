@@ -1,112 +1,128 @@
 # HealthCore Central API
 
-> **Ruta:** `services/api/`  
-> API centralizada de HealthCore, construida con FastAPI + TinyDB + JWT Auth.
+> **Path:** `services/api/`  
+> HealthCore centralized API, built with FastAPI + **dual database** (TinyDB for auth + Supabase PostgreSQL for inventory/orders).
 
 ---
 
-## Propósito
+## Purpose
 
-Proporcionar una API unificada que exponga datos de pacientes, citas, facturación, clínicas, personal y **proveedores (suppliers)** de HealthCore, consumiendo desde los sistemas EHR existentes y sirviendo a los frontends (web pública, backoffice, talent pipeline tracker).
+Provide a unified API that exposes patient data, appointments, billing, clinics, staff, suppliers, and **inventory management** for HealthCore, consuming from existing EHR systems and serving the frontends (public website, backoffice, talent pipeline tracker).
 
 ---
 
 ## Stack
 
-| Componente         | Tecnología                                       |
-|--------------------|--------------------------------------------------|
-| Framework          | **FastAPI** (Python 3.11+)                       |
-| Base de datos      | **TinyDB** (JSON embebido, migración a Postgres planificada) |
-| Validación         | **Pydantic v2** con Enums, field validators y modelos separados input/response |
-| Documentación      | Swagger UI (OpenAPI) en `/docs`                  |
-| Ejecución          | `uv run --package api uvicorn app.main:app --reload` |
+| Component            | Technology                                                              |
+|----------------------|-------------------------------------------------------------------------|
+| Framework            | **FastAPI** (Python 3.14+)                                              |
+| Auth DB              | **TinyDB** (JSON embedded — users, profiles, reset tokens)              |
+| Business DB          | **Supabase PostgreSQL** (SQLModel/SQLAlchemy — inventory, orders)       |
+| ORM                  | **SQLModel 0.0.51** (SQLAlchemy 2.1 + Pydantic v2)                     |
+| Validation           | **Pydantic v2** with Enums, field validators, separate I/O models       |
+| Auth                 | JWT stateless (`python-jose` + `bcrypt`)                                |
+| Documentation        | Swagger UI (OpenAPI) at `/docs`                                         |
+| Execution            | `uv run --package api uvicorn app.main:app --reload`                    |
 
 ---
 
-## Arquitectura: Monolito modular por capas
+## Architecture: Modular Monolith with Dual Database
 
-La API sigue una **arquitectura en capas** dentro de un **monolito modular**, donde cada dominio de negocio vive en su propio módulo con separación clara de responsabilidades.
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                     FASTAPI APPLICATION                      │
-├─────────────────────────────────────────────────────────────┤
-│                     main.py (composición)                     │
-│  ┌─────────────────────────────────────────────────────────┐ │
-│  │                    ROUTER LAYER                          │ │
-│  │  (Contratos HTTP, validación, dependencias de seguridad) │ │
-│  │                                                          │ │
-│  │  /auth     /users    /profiles   /clinics   /departments │ │
-│  └────────────────────────┬────────────────────────────────┘ │
-│                           │                                  │
-│  ┌────────────────────────▼────────────────────────────────┐ │
-│  │                   SERVICE LAYER                          │ │
-│  │   (Reglas de negocio, transiciones, coordinación)        │ │
-│  │                                                          │ │
-│  │  AuthService  UserService  ProfileService                │ │
-│  └────────────────────────┬────────────────────────────────┘ │
-│                           │                                  │
-│  ┌────────────────────────▼────────────────────────────────┐ │
-│  │                 REPOSITORY LAYER                         │ │
-│  │   (Persistencia — TinyDB para User/Profile)              │ │
-│  │                                                          │ │
-│  │  UserRepository  ProfileRepository                       │ │
-│  └────────────────────────┬────────────────────────────────┘ │
-│                           │                                  │
-│  ┌────────────────────────▼────────────────────────────────┐ │
-│  │              INFRASTRUCTURE / CORE LAYER                 │ │
-│  │   (Seguridad, configuración, errores, base de datos)    │ │
-│  │                                                          │ │
-│  │  settings.py  security.py  errors.py  tinydb.py          │ │
-│  └─────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────┘
-
-         ┌──────────────────────────────┐
-         │        PERSISTENCIA          │
-         │                              │
-         │  TinyDB ── users.json        │
-         │        ── profiles.json      │
-         │                              │
-         │  Memoria ── clinics, depts   │
-         └──────────────────────────────┘
-```
-
-### Capas
-
-| Capa | Responsabilidad |
-|------|----------------|
-| **Router** | Valida contratos HTTP, aplica dependencias (`get_current_user`), invoca servicios y mapea respuestas |
-| **Service** | Contiene las reglas de negocio: hashing de contraseñas, verificación de duplicados, autorización por rol |
-| **Repository** | Operaciones CRUD contra TinyDB; encapsula el acceso a datos |
-| **Core** | Configuración tipada (`settings.py`), seguridad JWT y bcrypt (`security.py`), excepciones reutilizables (`errors.py`), instancia de TinyDB (`tinydb.py`) |
-
-### Flujo de autenticación
+The API follows a **layered architecture** inside a **modular monolith**. Authentication and user management use TinyDB (embedded JSON), while the inventory module uses **Supabase PostgreSQL** via SQLModel.
 
 ```
-Cliente                    API (FastAPI)
-  │                           │
-  │  POST /auth/login         │
-  │  {email, password}        │
-  │ ───────────────────────►  │
-  │                           ├── AuthService.authenticate()
-  │                           │     ├── UserRepository.get_by_email()
-  │                           │     └── bcrypt.checkpw()
-  │                           ├── create_access_token(subject=user_id)
-  │  ◄─────────────────────── │
-  │  {access_token,           │
-  │   token_type: "bearer"}   │
-  │                           │
-  │  GET /clinics             │
-  │  Authorization:           │
-  │  Bearer <token>           │
-  │ ───────────────────────►  │
-  │                           ├── Depends(get_current_user)
-  │                           │     ├── decode_access_token()
-  │                           │     ├── UserRepository.get_by_id()
-  │                           │     └── verifica is_active
-  │                           ├── (ruta protegida continúa)
-  │  ◄─────────────────────── │
-  │  200 OK + datos           │
+┌─────────────────────────────────────────────────────────────────────────┐
+│                           FASTAPI APPLICATION                           │
+├─────────────────────────────────────────────────────────────────────────┤
+│                          main.py (composition)                          │
+│  ┌──────────────────────────────────────────────────────────────────┐   │
+│  │                         ROUTER LAYER                              │   │
+│  │   (HTTP contracts, validation, security dependencies)             │   │
+│  │                                                                   │   │
+│  │  /auth   /users   /profiles   /clinics   /departments             │   │
+│  │  /suppliers   /incidents   /inventory                             │   │
+│  └────────────────────────┬─────────────────────────────────────────┘   │
+│                           │                                             │
+│  ┌────────────────────────▼─────────────────────────────────────────┐   │
+│  │                        SERVICE LAYER                              │   │
+│  │    (Business rules, transitions, coordination)                    │   │
+│  │                                                                   │   │
+│  │  AuthService  UserService  ProfileService                         │   │
+│  └────────────────────────┬─────────────────────────────────────────┘   │
+│                           │                                             │
+│  ┌────────────────────────▼─────────────────────────────────────────┐   │
+│  │                      REPOSITORY LAYER                             │   │
+│  │    (Persistence — TinyDB for User/Profile, SQLModel for Inventory)  │   │
+│  │                                                                   │   │
+│  │  UserRepository  ProfileRepository                                │   │
+│  └────────────────────────┬─────────────────────────────────────────┘   │
+│                           │                                             │
+│  ┌────────────────────────▼─────────────────────────────────────────┐   │
+│  │                  INFRASTRUCTURE / CORE LAYER                      │   │
+│  │   (Security, config, error handling, database connections)        │   │
+│  │                                                                   │   │
+│  │  settings.py  security.py  errors.py  tinydb.py  inventory.py     │   │
+│  └──────────────────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────────────┘
+
+         ┌───────────────────────────────────┐
+         │          PERSISTENCE               │
+         │                                   │
+         │  TinyDB ── users.json             │
+         │        ── profiles.json           │
+         │        ── reset_tokens.json       │
+         │                                   │
+         │  Supabase Pg ── medical_supply   │
+         │              ── inbound_order     │
+         │              ── outbound_order    │
+         │                                   │
+         │  Memory ── clinics, depts         │
+         └───────────────────────────────────┘
+```
+
+### Layers
+
+| Layer | Responsibility |
+|-------|---------------|
+| **Router** | Validates HTTP contracts, applies dependencies (`get_current_user`), calls services and maps responses |
+| **Service** | Contains business rules: password hashing, duplicate checking, role authorization |
+| **Repository** | CRUD operations against TinyDB or SQLModel; encapsulates data access |
+| **Core** | Typed config (`settings.py`), JWT + bcrypt security (`security.py`), reusable exceptions (`errors.py`), DB connections (`tinydb.py`, `inventory.py`) |
+
+### Dual Database Architecture
+
+| Database           | Used for                          | Technology                      |
+|--------------------|-----------------------------------|---------------------------------|
+| **TinyDB**         | Users, profiles, reset tokens     | Embedded JSON (file-based)      |
+| **Supabase PG**    | Medical supplies, inbound orders, outbound orders | SQLModel / SQLAlchemy 2.1 + psycopg2 |
+
+### Auth Flow
+
+```
+Client                      API (FastAPI)
+  │                             │
+  │  POST /auth/login           │
+  │  {email, password}          │
+  │ ───────────────────────►    │
+  │                             ├── AuthService.authenticate()
+  │                             │     ├── UserRepository.get_by_email()
+  │                             │     └── bcrypt.checkpw()
+  │                             ├── create_access_token(subject=user_id)
+  │  ◄───────────────────────   │
+  │  {access_token,             │
+  │   token_type: "bearer"}     │
+  │                             │
+  │  GET /inventory/products    │
+  │  Authorization:             │
+  │  Bearer <token>             │
+  │ ───────────────────────►    │
+  │                             ├── Depends(get_current_user)
+  │                             │     ├── decode_access_token()
+  │                             │     ├── UserRepository.get_by_id()
+  │                             │     └── checks is_active
+  │                             ├── (protected route continues with Supabase session)
+  │  ◄───────────────────────   │
+  │  200 OK + inventory data    │
 ```
 
 ---
@@ -114,69 +130,92 @@ Cliente                    API (FastAPI)
 ## Estructura del proyecto
 
 ```
+```
 services/api/
-├── .env                          # Variables de entorno local
-├── .env.example                  # Plantilla de variables de entorno
-├── main.py                       # Compatibilidad: reexporta app.main:app
-├── seed.py                       # Carga inicial de proveedores
-├── pyproject.toml                # Proyecto Python (uv)
-├── README.md                     # Este archivo
+├── .env                          # Local environment variables (DATABASE_URL, JWT secret, etc.)
+├── .env.example                  # Template for environment variables
+├── main.py                       # Compatibility: re-exports app.main:app
+├── seed.py                       # Initial supplier seed
+├── seed_inventory.py             # Inventory seed script (10 supplies, 10 inbound, 5 outbound orders)
+├── pyproject.toml                # Python project (uv)
+├── README.md                     # This file
 ├── data/
-│   ├── tinydb.json               # Usuarios y perfiles (auto-creada)
-│   └── suppliers.json            # Proveedores (auto-creada)
-└── app/
-    ├── __init__.py
-    ├── main.py                   # Composición: CORS, routers, health check
-    ├── database.py               # Persistencia y consultas de proveedores
-    ├── data.py                   # Datos en memoria (clínicas, departamentos)
-    │
-    ├── core/                     # ▲ Capa transversal
-    │   ├── __init__.py
-    │   ├── settings.py           # Config tipada (pydantic-settings + .env)
-    │   ├── security.py           # bcrypt, JWT create/decode, get_current_user
-    │   └── errors.py             # Helpers HTTPException (401, 403, 404, 409)
-    │
-    ├── db/                       # ▲ Capa de persistencia
-    │   ├── __init__.py
-    │   ├── cli.py                # CLI: uv run init-db
-    │   └── tinydb.py             # Singleton TinyDB + init_db() + get_table()
-    │
-    ├── modules/                  # ▲ Módulos de negocio (Router → Service → Repository)
-    │   ├── auth/                 # Autenticación JWT + password reset
-    │   │   ├── schemas.py        # LoginRequest, TokenResponse, AuthMeResponse,
-    │   │   │                     # ForgotPasswordRequest/Response,
-    │   │   │                     # ResetPasswordRequest/Response,
-    │   │   │                     # ChangePasswordRequest/Response
-    │   │   ├── service.py        # Lógica de login + forgot/reset/change password
-    │   │   ├── router.py         # POST /auth/login, GET /auth/me,
-    │   │   │                     # POST /auth/forgot-password,
-    │   │   │                     # POST /auth/reset-password,
-    │   │   │                     # POST /auth/change-password
-    │   │   ├── email.py          # Envío de emails transaccionales (Resend)
-    │   │   └── repository.py     # ResetTokenRepository (TinyDB: reset_tokens)
-    │   │
-    │   ├── users/                # Gestión de credenciales
-    │   │   ├── schemas.py        # UserCreate, UserUpdate, UserResponse, UserRole
-    │   │   ├── repository.py     # TinyDB: insert, get, update, delete
-    │   │   ├── service.py        # CRUD + hash + validaciones + auto-creación perfil
-    │   │   └── router.py         # POST/GET/PUT/DELETE /users
-    │   │
-    │   └── profiles/             # Perfiles vinculados 1:1 a usuarios
-    │       ├── schemas.py        # ProfileCreate, ProfileUpdate, ProfileResponse
-    │       ├── repository.py     # TinyDB: operaciones por user_id
-    │       ├── service.py        # Lógica de perfil + auto-creación
-    │       └── router.py         # GET/PUT /profiles/me
-    │
-    ├── models/                   # Schemas compartidos (legacy)
-    │   ├── __init__.py
-    │   ├── schemas.py            # ClinicLocation, Department, HealthResponse
-    │   └── suppliers.py          # Supplier schemas
-    │
-    └── routers/                  # Routers legacy (ahora protegidos)
-        ├── __init__.py
-        ├── clinics.py            # Endpoints protegidos con Depends(get_current_user)
-      ├── departments.py        # Endpoints protegidos con Depends(get_current_user)
-      └── suppliers.py          # CRUD de proveedores
+│   ├── tinydb.json               # Users & profiles (auto-created)
+│   └── suppliers.json            # Suppliers (auto-created)
+├── app/
+│   ├── __init__.py
+│   ├── main.py                   # Composition: CORS, routers, health check, global exception handler
+│   ├── database.py               # Legacy supplier persistence & queries
+│   ├── data.py                   # In-memory data (clinics, departments)
+│   │
+│   ├── core/                     # ▲ Cross-cutting layer
+│   │   ├── __init__.py
+│   │   ├── settings.py           # Typed config (pydantic-settings + .env) — includes DATABASE_URL
+│   │   ├── security.py           # bcrypt, JWT create/decode, get_current_user
+│   │   └── errors.py             # HTTPException helpers (401, 403, 404, 409)
+│   │
+│   ├── db/                       # ▲ Persistence layer
+│   │   ├── __init__.py
+│   │   ├── cli.py                # CLI: uv run init-db
+│   │   ├── tinydb.py             # TinyDB singleton + init_db() + get_table()
+│   │   ├── inventory.py          # SQLModel engine, get_db() dependency, create_all_tables()
+│   │   └── incidents.py          # TinyDB-based incidents storage
+│   │
+│   ├── modules/                  # ▲ Business modules (Router → Service → Repository)
+│   │   ├── auth/                 # JWT auth + password reset
+│   │   │   ├── schemas.py        # LoginRequest, TokenResponse, AuthMeResponse,
+│   │   │   │                     # ForgotPasswordRequest/Response,
+│   │   │   │                     # ResetPasswordRequest/Response,
+│   │   │   │                     # ChangePasswordRequest/Response
+│   │   │   ├── service.py        # Login + forgot/reset/change password logic
+│   │   │   ├── router.py         # POST /auth/login, GET /auth/me,
+│   │   │   │                     # POST /auth/forgot-password,
+│   │   │   │                     # POST /auth/reset-password,
+│   │   │   │                     # POST /auth/change-password
+│   │   │   ├── email.py          # Transactional email sending (Resend)
+│   │   │   └── repository.py     # ResetTokenRepository (TinyDB: reset_tokens)
+│   │   │
+│   │   ├── users/                # Credential management
+│   │   │   ├── schemas.py        # UserCreate, UserUpdate, UserResponse, UserRole
+│   │   │   ├── repository.py     # TinyDB: insert, get, update, delete
+│   │   │   ├── service.py        # CRUD + hash + validations + auto-profile creation
+│   │   │   └── router.py         # POST/GET/PUT/DELETE /users
+│   │   │
+│   │   └── profiles/             # 1:1 profiles linked to users
+│   │       ├── schemas.py        # ProfileCreate, ProfileUpdate, ProfileResponse
+│   │       ├── repository.py     # TinyDB: operations by user_id
+│   │       ├── service.py        # Profile logic + auto-creation
+│   │       └── router.py         # GET/PUT /profiles/me
+│   │
+│   ├── models/                   # SQLModel ORM models
+│   │   ├── __init__.py
+│   │   ├── schemas.py            # ClinicLocation, Department, HealthResponse (Pydantic legacy)
+│   │   ├── suppliers.py          # Supplier schemas (Pydantic)
+│   │   ├── inventory.py          # SQLModel tables: MedicalSupply, InboundOrder, OutboundOrder
+│   │   ├── incident.py           # SQLModel: Incident
+│   │   └── incidents.py          # Legacy incident models (Pydantic)
+│   │
+│   ├── schemas/                  # ▲ Pydantic request/response schemas (inventory)
+│   │   └── inventory.py          # MedicalSupplyCreate/Response, InboundOrderCreate/Response,
+│   │                             # OutboundOrderCreate/Response, OrderListResponse
+│   │
+│   └── routers/                  # ▲ Route handlers
+│       ├── __init__.py
+│       ├── clinics.py            # Protected endpoints: Depends(get_current_user)
+│       ├── departments.py        # Protected endpoints: Depends(get_current_user)
+│       ├── suppliers.py          # Supplier CRUD
+│       ├── incidents.py          # Incident list/search endpoints
+│       ├── incident_manager.py   # Incident Manager webhook endpoints
+│       └── inventory.py          # Inventory CRUD (7 endpoints, stock computation)
+│
+└── tests/                        # Test suite (76+ tests)
+    ├── conftest.py               # Shared fixtures: in-memory TinyDB, auth_headers
+    ├── backoffice/
+    │   ├── test_incidents.py
+    │   ├── test_inventory.py     # 23 tests for inventory management
+    │   └── test_suppliers.py
+    └── ...
+```
 ```
 
 ---
@@ -209,364 +248,474 @@ services/api/
 | `PUT` | `/users/{id}` | ✅ | admin, self | Actualizar credenciales |
 | `DELETE` | `/users/{id}` | ✅ | admin | Eliminar usuario + perfil vinculado |
 
-### Perfiles
+### Profiles
 
-| Método | Ruta | Auth | Descripción |
+| Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/profiles/me` | ✅ | Perfil del usuario autenticado |
-| `PUT` | `/profiles/me` | ✅ | Actualizar nombre, teléfono y dirección |
+| `GET` | `/profiles/me` | ✅ | Profile of the authenticated user |
+| `PUT` | `/profiles/me` | ✅ | Update name, phone and address |
 
-### Clínicas (protegidas)
+### Clinics (protected)
 
-| Método | Ruta | Auth | Descripción |
+| Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/clinics` | ✅ | Listar todas las clínicas (9 US + 3 UK) |
-| `GET` | `/clinics/{id}` | ✅ | Detalle de una clínica |
-| `GET` | `/clinics/country/{country}` | ✅ | Clínicas por país (`US` / `GB`) |
+| `GET` | `/clinics` | ✅ | List all clinics (9 US + 3 UK) |
+| `GET` | `/clinics/{id}` | ✅ | Clinic detail |
+| `GET` | `/clinics/country/{country}` | ✅ | Clinics by country (`US` / `GB`) |
 
-### Departamentos (protegidos)
+### Departments (protected)
 
-| Método | Ruta | Auth | Descripción |
+| Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/departments` | ✅ | Listar departamentos con responsables y KPIs |
-| `GET` | `/departments/{id}` | ✅ | Detalle de un departamento |
-| `GET` | `/departments/{id}/kpis` | ✅ | KPIs de un departamento |
+| `GET` | `/departments` | ✅ | List departments with managers and KPIs |
+| `GET` | `/departments/{id}` | ✅ | Department detail |
+| `GET` | `/departments/{id}/kpis` | ✅ | Department KPIs |
+
+### Inventory (protected — Supabase PostgreSQL)
+
+All inventory endpoints require authentication via `Depends(get_current_user)`.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/inventory/products` | ✅ | List supplies (search, filter by category/warehouse, pagination, computed stock) |
+| `POST` | `/inventory/products` | ✅ | Create a new medical supply (returns `current_stock: 0.00`) |
+| `GET` | `/inventory/products/{product_id}` | ✅ | Get supply detail with computed stock per warehouse |
+| `PATCH` | `/inventory/products/{product_id}` | ✅ | Update supply name, category, description, warehouse |
+| `POST` | `/inventory/orders/inbound` | ✅ | Add stock (inbound order) — requires supply_id, quantity, warehouse |
+| `POST` | `/inventory/orders/outbound` | ✅ | Remove stock (outbound order) — validates sufficient stock before deducting |
+| `GET` | `/inventory/orders` | ✅ | List all orders (inbound + outbound) with supply_id and warehouse filters |
+
+**Stock computation rule:** Stock is **never stored** directly. It is always computed on-the-fly as `SUM(inbound) - SUM(outbound)` per supply + warehouse combination, ensuring consistency.
 
 ---
 
-## Modelo de datos
+## Data Models
 
-### User (TinyDB — tabla `users`)
+### TinyDB (Users, Profiles, Reset Tokens)
 
-| Campo | Tipo | Descripción |
+#### User (TinyDB — `users` table)
+
+| Field | Type | Description |
 |-------|------|-------------|
-| `id` | `int` | Doc ID asignado por TinyDB |
-| `email` | `str` | Email único del usuario |
-| `hashed_password` | `str` | Hash bcrypt de la contraseña |
+| `id` | `int` | Doc ID assigned by TinyDB |
+| `email` | `str` | Unique user email |
+| `hashed_password` | `str` | bcrypt hash of the password |
 | `role` | `str` | `admin` / `manager` / `user` |
-| `is_active` | `bool` | Estado de la cuenta |
-| `created_at` | `str` | ISO 8601 timestamp de creación |
+| `is_active` | `bool` | Account status |
+| `created_at` | `str` | ISO 8601 creation timestamp |
 
-### Profile (TinyDB — tabla `profiles`)
+#### Profile (TinyDB — `profiles` table)
 
-| Campo | Tipo | Descripción |
+| Field | Type | Description |
 |-------|------|-------------|
-| `id` | `int` | Doc ID asignado por TinyDB |
-| `user_id` | `int` | FK al ID del usuario en TinyDB |
-| `name` | `str` | Nombre visible |
-| `phone` | `str` | Teléfono de contacto |
-| `address` | `str` | Dirección postal |
+| `id` | `int` | Doc ID assigned by TinyDB |
+| `user_id` | `int` | FK to the user ID in TinyDB |
+| `name` | `str` | Display name |
+| `phone` | `str` | Contact phone |
+| `address` | `str` | Postal address |
 
-### Reset Token (TinyDB — tabla `reset_tokens`)
+#### Reset Token (TinyDB — `reset_tokens` table)
 
-| Campo | Tipo | Descripción |
+| Field | Type | Description |
 |-------|------|-------------|
-| `id` | `int` | Doc ID asignado por TinyDB |
-| `user_id` | `int` | FK al ID del usuario en TinyDB |
-| `token_hash` | `str` | SHA-256 hash del token (no se almacena en texto plano) |
-| `expires_at` | `str` | ISO 8601 timestamp de expiración |
-| `used` | `bool` | `false` por defecto; se marca `true` tras el primer uso |
+| `id` | `int` | Doc ID assigned by TinyDB |
+| `user_id` | `int` | FK to the user ID in TinyDB |
+| `token_hash` | `str` | SHA-256 hash of the token (never stored in plain text) |
+| `expires_at` | `str` | ISO 8601 expiration timestamp |
+| `used` | `bool` | `false` by default; set to `true` after first use |
+
+### Supabase PostgreSQL (Inventory)
+
+#### MedicalSupply (`medical_supply` table — SQLModel)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `int` (PK, auto-increment) | Unique supply identifier |
+| `name` | `str` | Supply/product name |
+| `sku` | `str` (unique) | Stock Keeping Unit (e.g. `SUP-SCALPEL-001`) |
+| `category` | `str` | Product category (`clinical_equipment`, `consumables`, `pharmaceuticals`, etc.) |
+| `description` | `str \| None` | Optional description |
+| `warehouse` | `str` | Warehouse/clinic branch (e.g. `austin_north`, `dallas_uptown`) |
+| `unit` | `str` | Measurement unit (`unit`, `box`, `bottle`, `pack`) |
+| `is_active` | `bool` | Whether the supply is active |
+| `created_at` | `datetime` | Auto-generated creation timestamp |
+| `updated_at` | `datetime` | Auto-generated update timestamp |
+
+#### InboundOrder (`inbound_order` table — SQLModel)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `int` (PK, auto-increment) | Unique order identifier |
+| `medical_supply_id` | `int` (FK → medical_supply.id) | The supply being restocked |
+| `quantity` | `Decimal` | Quantity added to stock |
+| `user_uuid` | `str` | ID of the user who created the order |
+| `warehouse` | `str` | Warehouse where stock is added |
+| `notes` | `str \| None` | Optional notes |
+| `created_at` | `datetime` | Auto-generated creation timestamp |
+
+#### OutboundOrder (`outbound_order` table — SQLModel)
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `int` (PK, auto-increment) | Unique order identifier |
+| `medical_supply_id` | `int` (FK → medical_supply.id) | The supply being deducted |
+| `quantity` | `Decimal` | Quantity removed from stock |
+| `user_uuid` | `str` | ID of the user who created the order |
+| `warehouse` | `str` | Warehouse where stock is deducted |
+| `notes` | `str \| None` | Optional notes |
+| `created_at` | `datetime` | Auto-generated creation timestamp |
+
+**Stock is always computed** as `SUM(inbound_order.quantity) - SUM(outbound_order.quantity)` per `medical_supply_id + warehouse`. It is never stored as a column.
 
 ---
 
-## Seguridad
+## Security
 
-- **JWT stateless** — no se usan sesiones ni cookies
-- **Contraseñas hasheadas** con bcrypt — nunca se almacenan en texto plano
-- **Token JWT** firmado con HS256; contiene `sub` (user_id), `iat` y `exp`
-- **Expiración configurable** mediante variable de entorno `ACCESS_TOKEN_EXPIRE_MINUTES`
-- **Protección por rol** — acceso restringido según `admin`, `manager` o `user`
-- **Todas las rutas de negocio protegidas** — solo `/health`, `/auth/login`, `POST /auth/forgot-password`, `POST /auth/reset-password` y `POST /users` son públicas
-- **Reset tokens de un solo uso** — se almacenan como SHA-256 hash y se invalidan tras el primer uso o expiración
-- **Anti-enumeración** — `POST /auth/forgot-password` siempre retorna 200, tanto si el email existe como si no
-- **401** para solicitudes no autenticadas; **403** para acceso no autorizado; **409** para conflictos (email duplicado)
+- **JWT stateless** — no sessions or cookies
+- **Passwords hashed** with bcrypt — never stored in plain text
+- **JWT token** signed with HS256; contains `sub` (user_id), `iat` and `exp`
+- **Configurable expiration** via `ACCESS_TOKEN_EXPIRE_MINUTES` env var
+- **Role-based access** — restricted by `admin`, `manager` or `user`
+- **All business routes protected** — only `/health`, `/auth/login`, `POST /auth/forgot-password`, `POST /auth/reset-password` and `POST /users` are public
+- **Single-use reset tokens** — stored as SHA-256 hash, invalidated after first use or expiration
+- **Anti-enumeration** — `POST /auth/forgot-password` always returns 200, whether the email exists or not
+- **401** for unauthenticated requests; **403** for unauthorized access; **409** for conflicts (duplicate email/SKU)
+- **Global exception handler** — all unhandled exceptions return a generic 500 with no stack trace exposure
 
 ---
 
-## Prerrequisitos
+## Prerequisites
 
 - Python 3.14+
-- [uv](https://docs.astral.sh/uv/) (gestor de paquetes, recomendado) o `pip`
-- Node.js 20+ y npm (necesarios solo si ejecutas también los frontends)
+- [uv](https://docs.astral.sh/uv/) (package manager, recommended) or `pip`
+- Node.js 20+ and npm (only needed if also running frontends)
+- A Supabase PostgreSQL instance (for inventory module)
 
-> **Codespace nuevo desde cero:** consulta la sección [Preparación inicial](#preparación-inicial) abajo si es tu primera vez abriendo el repositorio.
+> **New Codespace from scratch:** see the [Initial Setup](#initial-setup-new-codespace) section below if this is your first time opening the repository.
 
-## Preparación inicial (Codespace nuevo)
+## Initial Setup (New Codespace)
 
-Si abriste este repositorio por primera vez, sigue estos pasos antes de ejecutar la API:
+If you opened this repository for the first time, follow these steps before running the API:
 
-### 1. Verifica las herramientas
+### 1. Verify tools
 
 ```bash
-python3 --version   # debe ser 3.14+
-uv --version        # debe responder sin error
+python3 --version   # must be 3.14+
+uv --version        # must respond without error
 ```
 
-Si `uv` no está instalado:
+If `uv` is not installed:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source "$HOME/.local/bin/env"
 ```
 
-### 2. Instala las dependencias (workspace Python)
+### 2. Install dependencies (workspace Python)
 
 ```bash
-# Desde la raíz del monorepo
+# From the monorepo root
 cd /workspaces/luemartinezro-ai-engineering-company-project-monorepo
 uv sync
 ```
 
-### 3. (Opcional) Inicializa la base de datos local
+### 3. Configure environment variables
 
-Si arrancas la API por primera vez, la base de datos TinyDB se crea automáticamente. Para sembrar datos de prueba:
+Create `services/api/.env` with the following:
 
 ```bash
-# Desde services/api/
-cd services/api
-uv run python seed.py
+# services/api/.env
+DATABASE_URL=postgresql+psycopg2://postgres.<project>:<password>@aws-2-us-east-1.pooler.supabase.com:6543/postgres
+JWT_SECRET_KEY=your-secret-key
+ACCESS_TOKEN_EXPIRE_MINUTES=30
 ```
 
-O bien:
+### 4. Seed the databases
+
+TinyDB is auto-created on first run. To seed test data:
 
 ```bash
-# Desde la raíz
+# Seed suppliers (TinyDB)
 uv run --package api python seed.py
+
+# Seed inventory (Supabase PostgreSQL) — 10 supplies, 10 inbound, 5 outbound orders
+uv run --package api python seed_inventory.py
 ```
 
-### 4. Verifica que la API arranca
+> `seed_inventory.py` is idempotent — it checks if data already exists before inserting.
+
+### 5. Verify the API starts
 
 ```bash
 cd services/api
 uv run --package api uvicorn app.main:app --reload --port 8000
 ```
 
-Luego abre http://localhost:8000/health — debe responder `{"status": "ok", "version": "0.2.0"}`.
+Then open http://localhost:8000/health — should respond `{"status": "ok", "version": "0.2.0"}`.
 
 ---
 
-## Cómo ejecutar
+## How to Run
 
-### En desarrollo (con recarga automática)
+### Development (with auto-reload)
 
 ```bash
 cd services/api
 uv run --package api uvicorn app.main:app --reload --port 8000
 ```
 
-La documentación interactiva estará disponible en:
+Interactive documentation at:
 - Swagger UI: http://localhost:8000/docs
 - ReDoc: http://localhost:8000/redoc
 
----
-
-## Flujo completo de autenticación (verificación)
+## Full Auth Flow (verification)
 
 ```bash
-# 1. Registrar un usuario
+# 1. Register a user
 curl -s -X POST "http://localhost:8000/users" \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@healthcore.com","password":"secret123","role":"admin","name":"Admin User","phone":"+1-512-000-0000","address":"1100 Trinity St, Austin TX"}'
 
-# 2. Iniciar sesión (obtener token)
+# 2. Login (get token)
 curl -s -X POST "http://localhost:8000/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@healthcore.com","password":"secret123"}'
 
-# 3. Usar el token en una ruta protegida
-TOKEN="<token-del-paso-2>"
+# 3. Use the token on a protected route
+TOKEN="<token-from-step-2>"
 curl -s http://localhost:8000/auth/me \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 
-# 4. Sin token → 401
+# 4. Without token → 401
 curl -s -o /dev/null -w "HTTP %{http_code}" http://localhost:8000/clinics
 # → 401
 ```
 
----
-
----
-
-## Flujo completo de reset de contraseña
+## Full Password Reset Flow
 
 ```
                  ┌──────────────────┐
-                 │   Usuario olvida  │
-                 │   su contraseña   │
+                 │   User forgets    │
+                 │   their password  │
                  └────────┬─────────┘
                           │
                           ▼
   ┌──────────────────────────────────────┐
-  │  POST /auth/forgot-password         │  ← siempre retorna 200
+  │  POST /auth/forgot-password         │  ← always returns 200
   │  { "email": "user@healthcore.com" } │
   └────────────┬─────────────────────────┘
                │
                ▼
   ┌──────────────────────────────────────┐
-  │  1. Se genera un token aleatorio    │
-  │  2. Se almacena como SHA-256 hash   │
-  │     en tabla reset_tokens           │
-  │  3. Se envía email con enlace:      │
+  │  1. A random token is generated     │
+  │  2. Stored as SHA-256 hash          │
+  │     in reset_tokens table           │
+  │  3. Email sent with link:           │
   │     /auth/reset-password?token=...  │
-  │     (o se simula en consola si no   │
-  │      hay RESEND_API_KEY configurada)│
+  │     (or simulated in console if no  │
+  │      RESEND_API_KEY is configured)  │
   └────────────┬─────────────────────────┘
                │
                ▼
   ┌──────────────────────────────────────┐
   │  POST /auth/reset-password          │
   │  {                                   │
-  │    "token": "<del-email>",          │
-  │    "new_password": "nueva123"       │
+  │    "token": "<from-email>",         │
+  │    "new_password": "new123"         │
   │  }                                   │
   └────────────┬─────────────────────────┘
                │
                ▼
   ┌──────────────────────────────────────┐
-  │  1. Se verifica el hash del token   │
-  │  2. Se comprueba que no haya        │
-  │     expirado ni sido usado          │
-  │  3. Se actualiza la contraseña      │
-  │  4. Se marca el token como usado    │
+  │  1. Token hash is verified          │
+  │  2. Expiration and usage checked    │
+  │  3. Password is updated             │
+  │  4. Token is marked as used         │
   └────────────┬─────────────────────────┘
                │
                ▼
   ┌──────────────────────────────────────┐
-  │  Login con nueva contraseña         │
+  │  Login with new password            │
   │  POST /auth/login                    │
   │  { "email": "user@healthcore.com",  │
-  │    "password": "nueva123" }         │
+  │    "password": "new123" }           │
   └──────────────────────────────────────┘
                │
                ▼
   ┌──────────────────────────────────────┐
-  │  (Opcional) Cambiar contraseña      │
-  │  estando autenticado                │
+  │  (Optional) Change password         │
+  │  while authenticated                │
   │  POST /auth/change-password         │
   │  Authorization: Bearer <token>      │
   │  {                                   │
-  │    "current_password": "nueva123",  │
-  │    "new_password": "otra456"        │
+  │    "current_password": "new123",    │
+  │    "new_password": "other456"       │
   │  }                                   │
   └──────────────────────────────────────┘
 ```
 
-### Prueba del flujo completo (curl)
+### Full Flow Test (curl)
 
 ```bash
-# 1. Registrar un usuario (si no existe)
+# 1. Register a user (if not exists)
 curl -s -X POST "http://localhost:8000/users" \
   -H "Content-Type: application/json" \
   -d '{"email":"test@healthcore.com","password":"secret123","role":"admin","name":"Test User","phone":"+1-512-000-0000","address":"1100 Trinity St, Austin TX"}'
 
-# 2. Solicitar reset de contraseña (siempre retorna 200)
+# 2. Request password reset (always returns 200)
 curl -s -X POST "http://localhost:8000/auth/forgot-password" \
   -H "Content-Type: application/json" \
   -d '{"email":"test@healthcore.com"}'
 
-# 3. Buscar el token simulado en los logs del servidor
-#    (cuando RESEND_API_KEY no está configurada)
-#    Buscar en la salida de uvicorn una línea como:
+# 3. Find the simulated token in server logs
+#    (when RESEND_API_KEY is not configured)
+#    Look in uvicorn output for a line like:
 #    INFO: Simulated email to test@healthcore.com: http://localhost:3001/auth/reset-password?token=<TOKEN>
 
-# 4. Usar el token para resetear la contraseña
+# 4. Use the token to reset the password
 curl -s -X POST "http://localhost:8000/auth/reset-password" \
   -H "Content-Type: application/json" \
-  -d '{"token":"<TOKEN-DEL-PASO-3>","new_password":"nueva456"}'
+  -d '{"token":"<TOKEN-FROM-STEP-3>","new_password":"new456"}'
 
-# 5. Login con la nueva contraseña
+# 5. Login with the new password
 curl -s -X POST "http://localhost:8000/auth/login" \
   -H "Content-Type: application/json" \
-  -d '{"email":"test@healthcore.com","password":"nueva456"}'
+  -d '{"email":"test@healthcore.com","password":"new456"}'
 
-# 6. (Opcional) Cambiar contraseña estando autenticado
+# 6. (Optional) Change password while authenticated
 TOKEN=$(curl -s -X POST "http://localhost:8000/auth/login" \
   -H "Content-Type: application/json" \
-  -d '{"email":"test@healthcore.com","password":"nueva456"}' \
+  -d '{"email":"test@healthcore.com","password":"new456"}' \
   | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
 
 curl -s -X POST "http://localhost:8000/auth/change-password" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -d '{"current_password":"nueva456","new_password":"final789"}'
+  -d '{"current_password":"new456","new_password":"final789"}'
 
-# 7. Verificar que el token usado ya no funciona (debe retornar 400)
+# 7. Verify the used token no longer works (should return 400)
 curl -s -o /dev/null -w "HTTP %{http_code}" -X POST "http://localhost:8000/auth/reset-password" \
   -H "Content-Type: application/json" \
-  -d '{"token":"<TOKEN-DEL-PASO-3>","new_password":"otra123"}'
+  -d '{"token":"<TOKEN-FROM-STEP-3>","new_password":"other123"}'
 # → 400
 ```
 
-## Pruebas rápidas (endpoints legacy - ahora protegidos)
+## Quick Tests (protected endpoints)
 
 ```bash
-# Health check (público)
+# Health check (public)
 curl http://localhost:8000/health
 
-# Obtener token primero
+# Get token first
 TOKEN=$(curl -s -X POST "http://localhost:8000/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@healthcore.com","password":"secret123"}' \
   | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
 
-# Listar clínicas (protegido)
+# List clinics (protected)
 curl http://localhost:8000/clinics \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 
-# Clínicas en Reino Unido (protegido)
+# Clinics in the UK (protected)
 curl http://localhost:8000/clinics/country/GB \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 
-# KPIs de Compliance (protegido)
+# Compliance KPIs (protected)
 curl http://localhost:8000/departments/compliance/kpis \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+
+# List inventory products (protected — requires Supabase connection)
+curl http://localhost:8000/inventory/products \
+  -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+
+# Create an inbound order (protected)
+curl -s -X POST "http://localhost:8000/inventory/orders/inbound" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"medical_supply_id": 1, "quantity": 100, "warehouse": "austin_north"}'
 ```
 
 ---
 
-## Variables de entorno
+## Environment Variables
 
-| Variable | Descripción | Valor por defecto |
-|----------|-------------|-------------------|
-| `JWT_SECRET_KEY` | Clave secreta para firmar JWT | `change-me-in-production` |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Minutos de validez del token | `30` |
-| `JWT_ALGORITHM` | Algoritmo de firma JWT | `HS256` |
-| `TINYDB_PATH` | Ruta al archivo JSON de TinyDB | `./data/tinydb.json` |
-| `CORS_ORIGINS` | Orígenes permitidos (CORS) | `*` |
-| `RESEND_API_KEY` | API Key de Resend para envío de emails transaccionales | `""` (sin clave: los emails se simulan en consola) |
-| `RESET_TOKEN_EXPIRE_MINUTES` | Minutos de validez del token de reset de contraseña | `30` |
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `DATABASE_URL` | Supabase PostgreSQL connection string (with `+psycopg2` driver) | `""` |
+| `JWT_SECRET_KEY` | Secret key for signing JWTs | `change-me-in-production` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT token validity in minutes | `30` |
+| `JWT_ALGORITHM` | JWT signing algorithm | `HS256` |
+| `TINYDB_PATH` | Path to TinyDB JSON file | `./data/tinydb.json` |
+| `CORS_ORIGINS` | Allowed CORS origins | `*` |
+| `RESEND_API_KEY` | Resend API Key for transactional emails | `""` (no key: emails are simulated in console) |
+| `RESET_TOKEN_EXPIRE_MINUTES` | Reset token validity in minutes | `30` |
+| `API_TITLE` | FastAPI application title | `HealthCore Central API` |
+| `API_DESCRIPTION` | FastAPI application description | `...` |
+| `API_VERSION` | FastAPI application version | `0.3.0` |
 
----
-
-## Datos de negocio
-
-Los datos provienen de dos fuentes:
-- **`CONTEXT.md`** en la raíz del monorepo: clínicas, departamentos, métricas operativas.
-- **`Company-BRIEFING.md`** en la raíz del monorepo: proveedores iniciales, categorías, estados permitidos.
-
-### Proveedores iniciales (12)
-
-| Proveedor                   | País  | Categorías                        | Tarifa  | Estado     |
-|-----------------------------|-------|-----------------------------------|---------|------------|
-| MedSupply Texas LLC         | US    | Medical Supplies                  | $250.00 | active     |
-| PharmaCare Solutions        | US    | Pharmaceuticals                   | $480.00 | active     |
-| HealthTech Equipment        | US    | Medical Equipment                 | $1,200.00 | active   |
-| CloudMed IT Services        | UK    | IT Services                       | $350.00 | active     |
-| OfficePro Admin Supplies    | US    | Administrative                    | $85.00  | active     |
-| UK Pharma Distributors      | UK    | Pharmaceuticals                   | $420.00 | active     |
-| GlobalScan Imaging          | US    | Medical Equipment, IT Services    | $950.00 | suspended  |
-| London Medical Supplies     | UK    | Medical Supplies                  | $195.00 | active     |
-| Atlantic Healthcare IT      | US    | IT Services                       | $600.00 | active     |
-| CleanCare Administrative    | UK    | Administrative                    | $65.00  | suspended  |
-| Florida Pharma Group        | US    | Pharmaceuticals                   | $510.00 | active     |
-| Manchester MedEquipment     | UK    | Medical Equipment                 | $875.00 | active     |
-
-Los datos de **usuarios y perfiles** se almacenan exclusivamente en **TinyDB** (tablas `users` y `profiles` dentro de `data/tinydb.json`).
+**Note on DATABASE_URL:** SQLAlchemy 2.1+ defaults to the `psycopg` v3 driver. Use the `+psycopg2` scheme in the URL (e.g. `postgresql+psycopg2://...`) to ensure the `psycopg2` driver is used.
 
 ---
 
-## Documentación
+## Business Data
 
-- `docs/ARCHITECTURE_PROPOSAL.md` — Propuesta de arquitectura detallada (monolito modular, capas, decisiones técnicas)
-- `CONTEXT.md` — Briefing completo de HealthCore
-- `memory-bank/` — Project brief, technical context y progreso
+Data comes from multiple sources:
+- **`CONTEXT.md`** at the monorepo root: clinics, departments, operational metrics.
+- **`Company-BRIEFING.md`** at the monorepo root: initial suppliers, categories, allowed statuses.
+- **Supabase PostgreSQL** (inventory module): medical supplies, inbound/outbound orders.
+
+### Initial Suppliers (12)
+
+| Supplier                    | Country | Categories                       | Rate     | Status    |
+|-----------------------------|---------|----------------------------------|----------|-----------|
+| MedSupply Texas LLC         | US      | Medical Supplies                 | $250.00  | active    |
+| PharmaCare Solutions        | US      | Pharmaceuticals                  | $480.00  | active    |
+| HealthTech Equipment        | US      | Medical Equipment                | $1,200.00 | active   |
+| CloudMed IT Services        | UK      | IT Services                      | $350.00  | active    |
+| OfficePro Admin Supplies    | US      | Administrative                   | $85.00   | active    |
+| UK Pharma Distributors      | UK      | Pharmaceuticals                  | $420.00  | active    |
+| GlobalScan Imaging          | US      | Medical Equipment, IT Services   | $950.00  | suspended |
+| London Medical Supplies     | UK      | Medical Supplies                 | $195.00  | active    |
+| Atlantic Healthcare IT      | US      | IT Services                      | $600.00  | active    |
+| CleanCare Administrative    | UK      | Administrative                   | $65.00   | suspended |
+| Florida Pharma Group        | US      | Pharmaceuticals                  | $510.00  | active    |
+| Manchester MedEquipment     | UK      | Medical Equipment                | $875.00  | active    |
+
+**User and profile data** is stored exclusively in **TinyDB** (`users` and `profiles` tables within `data/tinydb.json`).  
+**Inventory data** is stored in **Supabase PostgreSQL** (`medical_supply`, `inbound_order`, `outbound_order` tables).
+
+---
+
+## Testing
+
+The test suite uses **SQLite in-memory** engine overrides to test inventory endpoints in complete isolation, and **in-memory TinyDB** (MemoryStorage) for auth/user tests.
+
+```bash
+# Run the full test suite from services/api/
+uv run --package api python3 -m pytest tests/ -v
+
+# Run only inventory tests
+uv run --package api python3 -m pytest tests/backoffice/test_inventory.py -v
+
+# Run with coverage
+uv run --package api python3 -m pytest tests/ --cov=app
+```
+
+### Test structure
+
+| Test file | Tests | Description |
+|-----------|-------|-------------|
+| `tests/backoffice/test_inventory.py` | 23 | Full inventory CRUD, stock computation, auth protection |
+| `tests/backoffice/test_suppliers.py` | 15 | Supplier CRUD, filtering, status transitions |
+| `tests/backoffice/test_incidents.py` | — | Incident management |
+
+All 76+ tests pass with 0 failures.
+
+---
+
+## Documentation
+
+- `docs/ARCHITECTURE_PROPOSAL.md` — Detailed architecture proposal (modular monolith, layers, technical decisions)
+- `CONTEXT.md` — Full HealthCore briefing
+- `memory-bank/` — Project brief, technical context and progress
+- `prompt33.md` — Inventory Management implementation specifications
