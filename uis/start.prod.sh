@@ -12,12 +12,12 @@ echo "Starting HealthCore UI services (production)..."
 
 # Start Backoffice on port 3001 (background)
 echo "Starting Backoffice on port 3001..."
-cd /app/backoffice && PORT=3001 node server.js &
+cd /app/backoffice && HOSTNAME=0.0.0.0 PORT=3001 node server.js &
 BACKOFFICE_PID=$!
 
 # Start Website on port 3000 (background)
 echo "Starting Public Website on port 3000..."
-cd /app/website && PORT=3000 node server.js &
+cd /app/website && HOSTNAME=0.0.0.0 PORT=3000 node server.js &
 WEBSITE_PID=$!
 
 # Trap SIGTERM and forward to child processes
