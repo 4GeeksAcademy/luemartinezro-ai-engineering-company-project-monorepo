@@ -44,12 +44,10 @@ RUN apk add --no-cache wget
 # ── Website standalone ─────────────────────────────────────
 COPY --from=builder /app/website/.next/standalone ./website
 COPY --from=builder /app/website/.next/static ./website/.next/static
-COPY --from=builder /app/website/public ./website/public
 
 # ── Backoffice standalone ──────────────────────────────────
 COPY --from=builder /app/backoffice/.next/standalone ./backoffice
 COPY --from=builder /app/backoffice/.next/static ./backoffice/.next/static
-COPY --from=builder /app/backoffice/public ./backoffice/public
 
 # Copy production startup script
 COPY start.prod.sh /usr/local/bin/start.sh
