@@ -1,0 +1,12 @@
+node_modules
+.next
+.env*
+*.log
+.git
+.gitignore
+README*.md
+tsconfig.tsbuildinfo
+next-env.d.ts
+.DS_Store
+__pycache__
+*.pyc
