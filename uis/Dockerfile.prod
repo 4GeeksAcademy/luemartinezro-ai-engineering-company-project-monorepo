@@ -28,6 +28,10 @@ COPY backoffice/ ./backoffice/
 
 # Build both Next.js apps
 RUN cd website && npm run build
+
+# Remove test files that reference monorepo-root src/ (not available in Docker context)
+RUN rm -rf /app/backoffice/__tests__
+
 RUN cd backoffice && npm run build
 
 # ── Production stage ───────────────────────────────────────
