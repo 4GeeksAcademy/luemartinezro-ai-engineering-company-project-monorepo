@@ -1,0 +1,75 @@
+# ============================================================
+# HealthCore Monorepo — Production Orchestration
+#
+# Two services without hot reload:
+#   - ui:     Public Website (port 3000) + Backoffice (port 3001)
+#   - api:    FastAPI backend (port 8000)
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.prod.yml logs -f
+#   docker compose -f docker-compose.prod.yml down
+# ============================================================
+
+services:
+  # ── Backend API ──────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: services/Dockerfile.prod
+    container_name: healthcore-api
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.production
+    environment:
+      # Override with Docker service name for inter-container communication
+      - HEALTHCORE_API_URL=http://api:8000
+    volumes:
+      # Persistent TinyDB data
+      - api-data:/app/data
+    networks:
+      - healthcore-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # ── Combined UI (Website + Backoffice) ───────────────────
+  ui:
+    build:
+      context: ./uis
+      dockerfile: Dockerfile.prod
+    container_name: healthcore-ui
+    ports:
+      - "3000:3000"   # Public Website
+      - "3001:3001"   # Internal Backoffice
+    env_file:
+      - .env.production
+    environment:
+      # Backoffice Next.js server proxies /api/healthcore/* → api:8000
+      - HEALTHCORE_API_URL=http://api:8000
+      # Website URL for backoffice navigation links
+      - NEXT_PUBLIC_WEBSITE_URL=http://107.170.35.243:3000
+    depends_on:
+      - api
+    networks:
+      - healthcore-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  healthcore-net:
+    name: healthcore-network
+    driver: bridge
+
+volumes:
+  api-data:

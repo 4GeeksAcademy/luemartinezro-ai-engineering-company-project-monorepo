@@ -1,0 +1,11 @@
+__pycache__
+*.pyc
+.env*
+test/
+tests/
+*.log
+.git
+.gitignore
+README*.md
+.DS_Store
+uv.lock

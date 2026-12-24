@@ -1,99 +1,83 @@
-# HealthCore Monorepo — Full Stack Orchestration
+# ============================================================
+# HealthCore Monorepo — Development Orchestration
 #
-# Starts all three Next.js frontends plus the FastAPI backend.
+# Two services with hot reloading:
+#   - ui:     Public Website (port 3000) + Backoffice (port 3001)
+#   - api:    FastAPI backend (port 8000)
 #
 # Usage:
-#   docker compose up -d          # Start everything
-#   docker compose up -d website  # Start only the website
+#   docker compose up -d          # Start everything in background
 #   docker compose logs -f        # Follow logs
 #   docker compose down           # Stop everything
+#   docker compose up -d --build  # Rebuild and start
+# ============================================================
 
 services:
   # ── Backend API ──────────────────────────────────────────
   api:
     build:
-      context: ./services/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: services/Dockerfile
     container_name: healthcore-api
     ports:
       - "8000:8000"
+    env_file:
+      - .env
     environment:
-      - JWT_SECRET_KEY=change-me-in-production
-      - TINYDB_PATH=/app/data/tinydb.json
-      - FRONTEND_URL=http://localhost:3001
+      # Override with Docker service name for inter-container communication
+      - HEALTHCORE_API_URL=http://api:8000
     volumes:
+      # Bind mount source code for hot reload
+      - ./services/api:/app
+      # Persistent TinyDB data (exclude from bind mount)
       - api-data:/app/data
-    restart: unless-stopped
+    networks:
+      - healthcore-net
     healthcheck:
-      test: ["CMD", "wget", "--spider", "http://localhost:8000/health"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
 
-  # ── Frontend: Public Website ─────────────────────────────
-  website:
+  # ── Combined UI (Website + Backoffice) ───────────────────
+  ui:
     build:
-      context: ./uis/website
+      context: ./uis
       dockerfile: Dockerfile
-      args:
-        - NEXT_PUBLIC_TALENT_TRACKER_URL=http://localhost:3003
-    container_name: healthcore-website
+    container_name: healthcore-ui
     ports:
-      - "3002:3002"
+      - "3000:3000"   # Public Website
+      - "3001:3001"   # Internal Backoffice
+    env_file:
+      - .env
     environment:
-      - NODE_ENV=production
-      - PORT=3002
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "http://localhost:3002/"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-
-  # ── Frontend: Backoffice ─────────────────────────────────
-  backoffice:
-    build:
-      context: ./uis/backoffice
-      dockerfile: Dockerfile
-      args:
-        - NEXT_PUBLIC_API_URL=http://localhost:8000
-        - NEXT_PUBLIC_WEBSITE_URL=${NEXT_PUBLIC_WEBSITE_URL:-}
-    container_name: healthcore-backoffice
-    ports:
-      - "3000:3000"
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-    restart: unless-stopped
+      # Backoffice Next.js server proxies /api/healthcore/* → api:8000
+      - HEALTHCORE_API_URL=http://api:8000
+      # Website URL for backoffice navigation links
+      - NEXT_PUBLIC_WEBSITE_URL=http://localhost:3000
+    volumes:
+      # Bind mount source code for hot reload
+      - ./uis/website:/app/website
+      - ./uis/backoffice:/app/backoffice
+      # Preserve node_modules from the image (don't override with bind)
+      - /app/website/node_modules
+      - /app/backoffice/node_modules
+    depends_on:
+      - api
+    networks:
+      - healthcore-net
     healthcheck:
       test: ["CMD", "wget", "--spider", "http://localhost:3000/"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
 
-  # ── Frontend: Talent Pipeline Tracker ────────────────────
-  # Uses the external 4Geeks API (playground.4geeks.com) as fallback.
-  # Do NOT set NEXT_PUBLIC_API_URL — the code defaults to the external API.
-  talent-tracker:
-    build:
-      context: ./uis/talent-pipeline-tracker
-      dockerfile: Dockerfile
-    container_name: healthcore-talent-tracker
-    ports:
-      - "3003:3003"
-    environment:
-      - NODE_ENV=production
-      - PORT=3003
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "http://localhost:3003/"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
+networks:
+  healthcore-net:
+    name: healthcore-network
+    driver: bridge
 
 volumes:
   api-data:

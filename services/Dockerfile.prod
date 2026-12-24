@@ -1,0 +1,50 @@
+# ============================================================
+# HealthCore Backend API — Dockerfile (Production)
+#
+# Build context: repository root (.)
+# Dockerfile: ./services/Dockerfile.prod
+#
+# Uses uv for dependency management.
+# Multi-stage: dependencies only in final stage.
+# No --reload flag — runs with multiple workers for production.
+# ============================================================
+
+FROM python:3.14-alpine AS builder
+
+# Install uv
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
+
+WORKDIR /app
+
+# ── Dependencies ────────────────────────────────────────────
+COPY services/api/requirements.txt ./requirements.txt
+RUN uv pip install --system -r requirements.txt
+
+# ── Production stage ───────────────────────────────────────
+FROM python:3.14-alpine
+
+# Install tools for healthcheck
+RUN apk add --no-cache wget
+
+WORKDIR /app
+
+# Copy dependencies from builder
+COPY --from=builder /usr/local/lib/python3.14/site-packages /usr/local/lib/python3.14/site-packages
+COPY --from=builder /usr/local/bin /usr/local/bin
+
+# ── Shared packages (healthcore validation, types) ─────────
+COPY packages/shared/ /shared-packages/
+ENV PYTHONPATH=/shared-packages:$PYTHONPATH
+
+# ── Application code ───────────────────────────────────────
+COPY services/api/ .
+
+# ── Data directory for TinyDB ──────────────────────────────
+RUN mkdir -p /app/data
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD wget -qO- http://localhost:8000/health 2>/dev/null || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
