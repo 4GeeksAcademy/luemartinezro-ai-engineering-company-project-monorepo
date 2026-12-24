@@ -5,7 +5,7 @@
 #   - Public Website  → http://0.0.0.0:3000
 #   - Internal Backoffice → http://0.0.0.0:3001
 #
-# Multi-stage: install deps + build in builder, serve in final.
+# Uses Next.js standalone output for minimal image size.
 # Build context: ./uis
 # ============================================================
 
@@ -26,12 +26,11 @@ RUN cd backoffice && npm ci
 COPY website/ ./website/
 COPY backoffice/ ./backoffice/
 
-# Build both Next.js apps
-RUN cd website && npm run build
-
 # Remove test files that reference monorepo-root src/ (not available in Docker context)
 RUN rm -rf /app/backoffice/__tests__
 
+# Build both Next.js apps
+RUN cd website && npm run build
 RUN cd backoffice && npm run build
 
 # ── Production stage ───────────────────────────────────────
@@ -42,9 +41,15 @@ WORKDIR /app
 # Install tools for healthcheck
 RUN apk add --no-cache wget
 
-# Copy built artifacts from builder
-COPY --from=builder /app/website ./website
-COPY --from=builder /app/backoffice ./backoffice
+# ── Website standalone ─────────────────────────────────────
+COPY --from=builder /app/website/.next/standalone ./website
+COPY --from=builder /app/website/.next/static ./website/.next/static
+COPY --from=builder /app/website/public ./website/public
+
+# ── Backoffice standalone ──────────────────────────────────
+COPY --from=builder /app/backoffice/.next/standalone ./backoffice
+COPY --from=builder /app/backoffice/.next/static ./backoffice/.next/static
+COPY --from=builder /app/backoffice/public ./backoffice/public
 
 # Copy production startup script
 COPY start.prod.sh /usr/local/bin/start.sh
