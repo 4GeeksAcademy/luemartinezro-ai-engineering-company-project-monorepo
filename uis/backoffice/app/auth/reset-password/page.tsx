@@ -4,6 +4,8 @@ import { Suspense, type FormEvent, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { getApiBase } from "@/lib/api";
+import { FormInput } from "@/components/FormInput";
+import { Card } from "@/components/Card";
 
 function ResetPasswordForm() {
   const router = useRouter();
@@ -81,25 +83,24 @@ function ResetPasswordForm() {
 
   return (
     <div className="mx-auto mt-16 max-w-md px-4">
-      <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-        <h1 className="text-xl font-semibold text-[#0016a2]">Reset your password</h1>
-        <p className="mt-2 text-sm text-gray-600">
-          Enter your new password below.
-        </p>
+      <Card noPadding>
+        <div className="p-8">
+          <h1 className="text-xl font-semibold text-[#0016a2]">Reset your password</h1>
+          <p className="mt-2 text-sm text-gray-600">
+            Enter your new password below.
+          </p>
 
-        {error && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
+          <div className="mt-4 min-h-[2.75rem]">
+            {error && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
           </div>
-        )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-              New password
-            </label>
-            <input
-              id="password"
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <FormInput
+              label="New password"
               type="password"
               required
               minLength={6}
@@ -107,16 +108,10 @@ function ResetPasswordForm() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 6 characters"
               disabled={loading}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-sm outline-none transition focus:border-[#0069ff] focus:ring-2 focus:ring-[#0069ff]/20 disabled:opacity-50"
             />
-          </div>
 
-          <div>
-            <label htmlFor="confirm-password" className="block text-sm font-medium text-gray-700">
-              Confirm new password
-            </label>
-            <input
-              id="confirm-password"
+            <FormInput
+              label="Confirm new password"
               type="password"
               required
               minLength={6}
@@ -124,28 +119,27 @@ function ResetPasswordForm() {
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter your new password"
               disabled={loading}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-sm outline-none transition focus:border-[#0069ff] focus:ring-2 focus:ring-[#0069ff]/20 disabled:opacity-50"
             />
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-lg bg-[#0069ff] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0031c4] disabled:opacity-50"
+            >
+              {loading ? "Resetting..." : "Reset password"}
+            </button>
+          </form>
+
+          <div className="mt-6 text-center">
+            <Link
+              href="/auth/login"
+              className="text-sm font-medium text-[#0069ff] hover:text-[#0031c4]"
+            >
+              Back to login
+            </Link>
           </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-[#0069ff] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0031c4] disabled:opacity-50"
-          >
-            {loading ? "Resetting..." : "Reset password"}
-          </button>
-        </form>
-
-        <div className="mt-6 text-center">
-          <Link
-            href="/auth/login"
-            className="text-sm font-medium text-[#0069ff] hover:text-[#0031c4]"
-          >
-            Back to login
-          </Link>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

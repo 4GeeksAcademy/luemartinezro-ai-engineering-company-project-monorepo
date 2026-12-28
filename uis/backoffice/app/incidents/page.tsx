@@ -4,6 +4,7 @@ import { useCallback, useState, useEffect } from "react";
 import { getApiBase } from "@/lib/api";
 import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
+import { Card } from "@/components/Card";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -210,7 +211,7 @@ export default function IncidentsPage() {
       </section>
 
       {/* ── Summary Panel ── */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <Card>
         <h2 className="text-sm font-semibold text-[#0016a2]">
           📊 Summary
         </h2>
@@ -324,10 +325,10 @@ export default function IncidentsPage() {
             </div>
           </div>
         )}
-      </section>
+      </Card>
 
       {/* ── Filters ── */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <Card>
         <div className="flex flex-wrap items-end gap-4">
           {/* Status filter */}
           <div className="min-w-[160px]">
@@ -406,10 +407,10 @@ export default function IncidentsPage() {
             Apply Filters
           </button>
         </div>
-      </section>
+      </Card>
 
       {/* ── Incident List ── */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <Card>
         <h2 className="text-sm font-semibold text-[#0016a2]">
           📋 Incident List
         </h2>
@@ -548,7 +549,7 @@ export default function IncidentsPage() {
             </table>
           </div>
         )}
-      </section>
+      </Card>
     </div>
   );
 }

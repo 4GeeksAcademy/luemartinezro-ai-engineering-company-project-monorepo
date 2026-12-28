@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { getApiBase } from "@/lib/api";
 import { setAuthToken } from "@/lib/auth";
+import { FormInput } from "@/components/FormInput";
+import { Card } from "@/components/Card";
 
 function LoginForm() {
   const router = useRouter();
@@ -30,7 +32,7 @@ function LoginForm() {
       });
 
       if (!res.ok) {
-        setError("We couldn’t sign you in. Check your email and password, then try again.");
+        setError("We couldn't sign you in. Check your email and password, then try again.");
         return;
       }
 
@@ -50,85 +52,78 @@ function LoginForm() {
 
   return (
     <div className="mx-auto mt-16 max-w-md px-4">
-      <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-        <h1 className="text-xl font-semibold text-[#0016a2]">Sign in</h1>
-        <p className="mt-2 text-sm text-gray-600">
-          Welcome back to HealthCore backoffice.
-        </p>
+      <Card noPadding>
+        <div className="p-8">
+          <h1 className="text-xl font-semibold text-[#0016a2]">Sign in</h1>
+          <p className="mt-2 text-sm text-gray-600">
+            Welcome back to HealthCore backoffice.
+          </p>
 
-        {resetSuccess && (
-          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-            Password reset successful. You can now sign in with your new password.
-          </div>
-        )}
-        {registeredSuccess && (
-          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-            Account created successfully. Sign in to continue.
-          </div>
-        )}
+          {/* Reserve space for banners to prevent CLS */}
+          <div className="mt-4 min-h-[3rem]">
+            {resetSuccess && (
+              <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+                Password reset successful. You can now sign in with your new password.
+              </div>
+            )}
+            {registeredSuccess && (
+              <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+                Account created successfully. Sign in to continue.
+              </div>
+            )}
 
-        {error && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
+            {error && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                {error}
+              </div>
+            )}
           </div>
-        )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-              Email address
-            </label>
-            <input
-              id="email"
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <FormInput
+              label="Email address"
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@healthcore.com"
               disabled={loading}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-sm outline-none transition focus:border-[#0069ff] focus:ring-2 focus:ring-[#0069ff]/20 disabled:opacity-50"
             />
-          </div>
 
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-              Password
-            </label>
-            <input
-              id="password"
+            <FormInput
+              label="Password"
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={loading}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-sm outline-none transition focus:border-[#0069ff] focus:ring-2 focus:ring-[#0069ff]/20 disabled:opacity-50"
             />
-          </div>
 
-          <div className="flex items-center justify-end">
-            <Link
-              href="/auth/forgot-password"
-              className="text-sm font-medium text-[#0069ff] hover:text-[#0031c4]"
+            <div className="flex items-center justify-end">
+              <Link
+                href="/auth/forgot-password"
+                className="text-sm font-medium text-[#0069ff] hover:text-[#0031c4]"
+              >
+                Forgot your password?
+              </Link>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-lg bg-[#0069ff] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0031c4] disabled:opacity-50"
             >
-              Forgot your password?
+              {loading ? "Signing in..." : "Sign in"}
+            </button>
+          </form>
+          <p className="mt-6 text-center text-sm text-gray-600">
+            Don&apos;t have an account?{" "}
+            <Link href="/auth/register" className="font-medium text-[#0069ff] hover:text-[#0031c4]">
+              Create one
             </Link>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-[#0069ff] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0031c4] disabled:opacity-50"
-          >
-            {loading ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
-        <p className="mt-6 text-center text-sm text-gray-600">
-          Don&apos;t have an account?{" "}
-          <Link href="/auth/register" className="font-medium text-[#0069ff] hover:text-[#0031c4]">
-            Create one
-          </Link>
-        </p>
-      </div>
+          </p>
+        </div>
+      </Card>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useState, useEffect } from "react";
 import { getApiBase } from "@/lib/api";
+import { Card } from "@/components/Card";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -371,7 +372,7 @@ export default function SuppliersPage() {
 
       {/* ── Create form ── */}
       {formMode === "open" || formMode === "submitting" || formMode === "error" ? (
-        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        <Card>
           <h2 className="text-base font-semibold text-[#0016a2]">Register new supplier</h2>
 
           {formError ? (
@@ -485,7 +486,7 @@ export default function SuppliersPage() {
               </button>
             </div>
           </form>
-        </section>
+        </Card>
       ) : null}
 
       {/* ── Supplier list ── */}

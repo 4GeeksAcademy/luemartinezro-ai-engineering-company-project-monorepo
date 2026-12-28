@@ -3,6 +3,8 @@
 import { type FormEvent, useState } from "react";
 import { getApiBase } from "@/lib/api";
 import { getAuthToken } from "@/lib/auth";
+import { FormInput } from "@/components/FormInput";
+import { Card } from "@/components/Card";
 
 export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -72,46 +74,41 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="mx-auto mt-8 max-w-md px-4">
-      <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-        <h1 className="text-xl font-semibold text-[#0016a2]">Change password</h1>
+      <Card noPadding>
+        <div className="p-8">
+          <h1 className="text-xl font-semibold text-[#0016a2]">Change password</h1>
         <p className="mt-2 text-sm text-gray-600">
           Update your account password.
         </p>
 
-        {error && (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        <div className="mt-4 min-h-[2.75rem]">
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {error}
+            </div>
+          )}
+        </div>
 
-        {success && (
-          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-            {success}
-          </div>
-        )}
+        <div className="min-h-[2.75rem]">
+          {success && (
+            <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+              {success}
+            </div>
+          )}
+        </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="current-password" className="block text-sm font-medium text-gray-700">
-              Current password
-            </label>
-            <input
-              id="current-password"
+            <FormInput
+              label="Current password"
               type="password"
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               disabled={loading}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-sm outline-none transition focus:border-[#0069ff] focus:ring-2 focus:ring-[#0069ff]/20 disabled:opacity-50"
             />
-          </div>
 
-          <div>
-            <label htmlFor="new-password" className="block text-sm font-medium text-gray-700">
-              New password
-            </label>
-            <input
-              id="new-password"
+            <FormInput
+              label="New password"
               type="password"
               required
               minLength={6}
@@ -119,16 +116,10 @@ export default function ChangePasswordPage() {
               onChange={(e) => setNewPassword(e.target.value)}
               disabled={loading}
               placeholder="At least 6 characters"
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-sm outline-none transition focus:border-[#0069ff] focus:ring-2 focus:ring-[#0069ff]/20 disabled:opacity-50"
             />
-          </div>
 
-          <div>
-            <label htmlFor="confirm-password" className="block text-sm font-medium text-gray-700">
-              Confirm new password
-            </label>
-            <input
-              id="confirm-password"
+            <FormInput
+              label="Confirm new password"
               type="password"
               required
               minLength={6}
@@ -136,9 +127,7 @@ export default function ChangePasswordPage() {
               onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={loading}
               placeholder="Re-enter your new password"
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-sm outline-none transition focus:border-[#0069ff] focus:ring-2 focus:ring-[#0069ff]/20 disabled:opacity-50"
             />
-          </div>
 
           <button
             type="submit"
@@ -148,7 +137,8 @@ export default function ChangePasswordPage() {
             {loading ? "Changing..." : "Change password"}
           </button>
         </form>
-      </div>
+        </div>
+      </Card>
     </div>
   );
 }

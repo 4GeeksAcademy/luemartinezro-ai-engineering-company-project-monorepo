@@ -9,11 +9,15 @@ const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
   weight: "400",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "HealthCore — Backoffice",
   description: "Internal administration dashboard for HealthCore operations.",
+  icons: {
+    icon: "/favicon.svg",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -28,7 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link
               href="/"
               className="flex items-center gap-3"
-              aria-label="HealthCore backoffice home"
+              aria-label="HC HealthCore Staff — backoffice home"
             >
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0016a2] text-sm font-bold text-white">
                 HC
@@ -48,7 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
         <footer className="border-t border-gray-200 bg-white mt-auto">
           <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-500">
               &copy; 2026 HealthCore Digital &mdash; Internal backoffice
             </p>
           </div>
