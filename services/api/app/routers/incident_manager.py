@@ -193,16 +193,16 @@ async def update_incident_status_route(incident_id: str, body: IncidentStatusUpd
 # ── Helper ─────────────────────────────────────────────────────────────────
 
 
-def _document_to_response(doc: dict) -> dict:
-    """Convert a TinyDB document dict into a response dict."""
-    return {
-        "id": doc.get("id", ""),
-        "title": doc.get("title", ""),
-        "description": doc.get("description", ""),
-        "category": doc.get("category", ""),
-        "status": doc.get("status", ""),
-        "origin": doc.get("origin", ""),
-        "branch": doc.get("branch", ""),
-        "created_at": doc.get("created_at", ""),
-        "updated_at": doc.get("updated_at", ""),
-    }
+def _document_to_response(doc: dict) -> IncidentResponse:
+    """Convert a TinyDB document dict into an IncidentResponse instance."""
+    return IncidentResponse(
+        id=doc.get("id", ""),
+        title=doc.get("title", ""),
+        description=doc.get("description", ""),
+        category=doc.get("category", ""),
+        status=doc.get("status", ""),
+        origin=doc.get("origin", ""),
+        branch=doc.get("branch", ""),
+        created_at=doc.get("created_at", ""),
+        updated_at=doc.get("updated_at", ""),
+    )

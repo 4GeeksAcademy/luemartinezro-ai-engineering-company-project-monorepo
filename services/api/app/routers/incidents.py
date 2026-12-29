@@ -15,6 +15,7 @@ from fastapi import APIRouter, File, UploadFile, HTTPException
 from fastapi.responses import StreamingResponse
 
 from app.analyzer import load_and_validate, compute_metrics
+from app.models.schemas import IncidentAnalysisResponse
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -22,17 +23,17 @@ router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 _last_result: Optional[dict] = None
 
 
-def _build_response(result: dict) -> dict:
-    """Convert analyzer result dict to structured API response."""
+def _build_response(result: dict) -> IncidentAnalysisResponse:
+    """Convert analyzer result dict to a validated IncidentAnalysisResponse."""
     rule = result["rule_counts"]
     sat_dist = result["satisfaction_distribution"]
 
-    return {
-        "filename": result.get("filepath", ""),
-        "total_records": result["total"],
-        "valid_records": result["valid_count"],
-        "invalid_records": result["invalid_count"],
-        "rule_counts": {
+    return IncidentAnalysisResponse(
+        filename=result.get("filepath", ""),
+        total_records=result["total"],
+        valid_records=result["valid_count"],
+        invalid_records=result["invalid_count"],
+        rule_counts={
             "invalid_or_missing_clinic_id": rule.get("Invalid or missing clinic_id", 0),
             "country_clinic_mismatch": rule.get("Country/clinic mismatch", 0),
             "invalid_or_missing_category": rule.get("Invalid or missing category", 0),
@@ -41,22 +42,22 @@ def _build_response(result: dict) -> dict:
             "closed_case_no_score": rule.get("Closed case, no score", 0),
             "satisfaction_score_out_of_range": rule.get("satisfaction_score out of range", 0),
         },
-        "category_counts": result["category_counts"],
-        "status_counts": result["status_counts"],
-        "country_counts": result["country_counts"],
-        "scored_cases": len(result["satisfaction_scores"]),
-        "average_satisfaction": result["avg_satisfaction"],
-        "satisfaction_distribution": {
+        category_counts=result["category_counts"],
+        status_counts=result["status_counts"],
+        country_counts=result["country_counts"],
+        scored_cases=len(result["satisfaction_scores"]),
+        average_satisfaction=result["avg_satisfaction"],
+        satisfaction_distribution={
             "score_1": sat_dist.get(1, 0),
             "score_2": sat_dist.get(2, 0),
             "score_3": sat_dist.get(3, 0),
             "score_4": sat_dist.get(4, 0),
             "score_5": sat_dist.get(5, 0),
         },
-    }
+    )
 
 
-@router.post("/analyze")
+@router.post("/analyze", response_model=IncidentAnalysisResponse)
 async def analyze_incidents(file: UploadFile = File(...)):
     """
     Upload a CSV file of patient incidents and return analysis summary.

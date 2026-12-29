@@ -75,3 +75,43 @@ class HealthResponse(BaseModel):
     status: str = "ok"
     version: str = "0.2.0"
     service: str = "HealthCore Central API"
+
+
+# ── Incident Analysis ──
+
+class RuleCounts(BaseModel):
+    """Counts per validation rule for incident CSV analysis."""
+
+    invalid_or_missing_clinic_id: int = 0
+    country_clinic_mismatch: int = 0
+    invalid_or_missing_category: int = 0
+    empty_description: int = 0
+    missing_patient_id: int = 0
+    closed_case_no_score: int = 0
+    satisfaction_score_out_of_range: int = 0
+
+
+class SatisfactionDistribution(BaseModel):
+    """Distribution of satisfaction scores 1–5."""
+
+    score_1: int = 0
+    score_2: int = 0
+    score_3: int = 0
+    score_4: int = 0
+    score_5: int = 0
+
+
+class IncidentAnalysisResponse(BaseModel):
+    """Structured response from the POST /api/incidents/analyze endpoint."""
+
+    filename: str = ""
+    total_records: int = 0
+    valid_records: int = 0
+    invalid_records: int = 0
+    rule_counts: RuleCounts = Field(default_factory=RuleCounts)
+    category_counts: dict[str, int] = Field(default_factory=dict)
+    status_counts: dict[str, int] = Field(default_factory=dict)
+    country_counts: dict[str, int] = Field(default_factory=dict)
+    scored_cases: int = 0
+    average_satisfaction: float = 0.0
+    satisfaction_distribution: SatisfactionDistribution = Field(default_factory=SatisfactionDistribution)
