@@ -30,10 +30,19 @@ def _reset_tinydb():
 
     This prevents test data from leaking between tests and avoids
     writing to the real tinydb.json file.
+    Also clears the in-memory caches so test isolation is complete.
     """
     import app.db.tinydb as tinydb_module
+    from app.routers.incident_manager import INCIDENT_SUMMARY_CACHE
+    from app.routers.suppliers import SUPPLIER_LIST_CACHE
 
+    # Reset databases
     tinydb_module._db = TinyDB(storage=MemoryStorage)
+
+    # Reset caches — otherwise stale data survives across tests
+    INCIDENT_SUMMARY_CACHE.clear()
+    SUPPLIER_LIST_CACHE.clear()
+
     yield
 
 

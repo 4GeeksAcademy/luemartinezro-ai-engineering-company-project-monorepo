@@ -1,9 +1,12 @@
 """
 HealthCore Central API — Main application.
 
-FastAPI entry point with CORS, routers, exception handlers, and health check.
-Now with authentication, users, profiles, and incident management modules.
+FastAPI entry point with CORS, routers, exception handlers, health check,
+and request timing middleware for profiling cache-worthy endpoints.
 """
+
+import logging
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +41,29 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ── Request timing middleware ──
+# Logs duration for every request to identify caching candidates.
+# Log level is INFO; output: METHOD /path → STATUS | DURATIONms
+
+logger = logging.getLogger("api.timing")
+
+
+@app.middleware("http")
+async def timing_middleware(request: Request, call_next):
+    """Measure and log the duration of every HTTP request."""
+    start = time.perf_counter()
+    response = await call_next(request)
+    duration = (time.perf_counter() - start) * 1000  # ms
+    logger.info(
+        "%s %s → %s | %.1fms",
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration,
+    )
+    return response
 
 
 # ── Global exception handler ──

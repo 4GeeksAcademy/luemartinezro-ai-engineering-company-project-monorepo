@@ -3,6 +3,11 @@ HealthCore — Supplier Management Router.
 
 FastAPI endpoints for managing the supplier directory.
 Uses TinyDB for persistence and Pydantic for validation.
+
+Caching notes (see CACHING_REPORT.md):
+    - GET /suppliers — cached 120s TTL per unique filter combination;
+      invalidated on any create, update, or delete.
+    - GET /suppliers/{id} — NOT cached (single-record read, cheap).
 """
 
 from datetime import datetime, timezone
@@ -11,6 +16,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from tinydb import Query as TQuery
 
+from app.cache import TTLCache
 from app.database import suppliers_table, is_empty, SupplierQuery
 from app.models.suppliers import (
     VALID_CATEGORIES,
@@ -24,6 +30,14 @@ from app.models.suppliers import (
 )
 
 router = APIRouter(prefix="/suppliers", tags=["suppliers"])
+
+# ── Cache for supplier list ────────────────────────────────────────────────
+# TTL: 120 seconds — supplier data changes infrequently (rate/status updates
+# a few times per day). The 2-minute staleness window is acceptable because
+# procurement decisions are made on operational timeframes, not real-time.
+# Invalidation: on any create, update (rate or status), or delete.
+SUPPLIER_LIST_CACHE = TTLCache[list](default_ttl_seconds=120)
+SUPPLIER_CACHE_PREFIX = "suppliers:list:"
 
 
 # ── Helpers ──
@@ -75,6 +89,11 @@ async def create_supplier(data: SupplierCreate):
             status_code=500,
             detail="Could not save the supplier. Please try again.",
         )
+
+    # Invalidate all supplier list caches — the new supplier may match
+    # any existing filter combination.
+    SUPPLIER_LIST_CACHE.delete_by_pattern(f"{SUPPLIER_CACHE_PREFIX}*")
+
     return _doc_to_response(doc_id, doc.model_dump())
 
 
@@ -86,18 +105,24 @@ async def list_suppliers(
     """
     List all suppliers, optionally filtered by country and/or category.
 
-    If no filter parameters are provided, returns the full directory.
+    Results are cached per unique (country, category) filter combination
+    for 120 seconds. Cache is invalidated on any supplier create/update/delete.
     """
-    # Build a query dynamically
-    query_parts = []
+    # Build the cache key from the filter params (None → "all")
+    cache_key = f"{SUPPLIER_CACHE_PREFIX}c={category or 'all'}_co={country or 'all'}"
 
+    # Check cache first
+    cached = SUPPLIER_LIST_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    # Validate filters
     if country is not None:
         if country not in ("US", "UK"):
             raise HTTPException(
                 status_code=400,
                 detail="Country filter must be 'US' or 'UK'.",
             )
-        query_parts.append(SupplierQuery.country == country)
 
     if category is not None:
         if category not in VALID_CATEGORIES:
@@ -105,10 +130,15 @@ async def list_suppliers(
                 status_code=400,
                 detail=f"Invalid category '{category}'. Valid: {', '.join(VALID_CATEGORIES)}",
             )
-        # Check if the category is in the categories array
+
+    # Build query dynamically
+    query_parts = []
+    if country is not None:
+        query_parts.append(SupplierQuery.country == country)
+    if category is not None:
         query_parts.append(SupplierQuery.categories.any([category]))
 
-    # Apply filters or return all
+    # Apply filters
     try:
         if query_parts:
             combined = query_parts[0]
@@ -123,7 +153,11 @@ async def list_suppliers(
             detail="Could not retrieve the supplier list. Please try again.",
         )
 
-    return [_doc_to_response(doc.doc_id, doc) for doc in results]
+    response = [_doc_to_response(doc.doc_id, doc) for doc in results]
+
+    # Store in cache
+    SUPPLIER_LIST_CACHE.set(cache_key, response)
+    return response
 
 
 @router.get("/{supplier_id}", response_model=SupplierResponse)
@@ -158,6 +192,10 @@ async def update_supplier_rate(supplier_id: int, data: RateUpdate):
         )
 
     _, updated_doc = _get_supplier_or_404(supplier_id)
+
+    # Invalidate supplier list cache — rate change affects the list data
+    SUPPLIER_LIST_CACHE.delete_by_pattern(f"{SUPPLIER_CACHE_PREFIX}*")
+
     return _doc_to_response(supplier_id, updated_doc)
 
 
@@ -183,6 +221,10 @@ async def update_supplier_status(supplier_id: int, data: StatusUpdate):
         )
 
     _, updated_doc = _get_supplier_or_404(supplier_id)
+
+    # Invalidate supplier list cache — status change affects the list data
+    SUPPLIER_LIST_CACHE.delete_by_pattern(f"{SUPPLIER_CACHE_PREFIX}*")
+
     return _doc_to_response(supplier_id, updated_doc)
 
 
@@ -203,4 +245,8 @@ async def delete_supplier(supplier_id: int):
             status_code=500,
             detail="Could not remove the supplier. Please try again.",
         )
+
+    # Invalidate supplier list cache — removal affects the list data
+    SUPPLIER_LIST_CACHE.delete_by_pattern(f"{SUPPLIER_CACHE_PREFIX}*")
+
     return None

@@ -1,89 +1,44 @@
 "use client";
 
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect, lazy, Suspense } from "react";
 import { getApiBase } from "@/lib/api";
 import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
+import {
+  type Incident,
+  type SummaryData,
+  STATUS_CONFIG,
+  CATEGORY_LABELS,
+  ORIGIN_LABELS,
+  BRANCH_DISPLAY,
+  STATUS_OPTIONS,
+  ORIGIN_OPTIONS,
+  BRANCH_OPTIONS,
+  VALID_TRANSITIONS,
+} from "@/types/incidents";
+
+// ── Lazy-loaded components ─────────────────────────────────────────────────
+
+const IncidentSummaryPanel = lazy(() => import("@/components/IncidentSummaryPanel"));
+
+// ── Loading skeleton for summary panel ─────────────────────────────────────
+
+function SummarySkeleton() {
+  return (
+    <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <h2 className="text-sm font-semibold text-[#0016a2]">📊 Summary</h2>
+      <div className="mt-4 flex items-center gap-3">
+        <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#75d4ff] border-t-[#0069ff]" />
+        <span className="text-sm text-gray-400">Loading summary…</span>
+      </div>
+    </section>
+  );
+}
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
-interface Incident {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  status: string;
-  origin: string;
-  branch: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface SummaryData {
-  by_status: Record<string, number>;
-  by_category: Record<string, number>;
-  by_origin: Record<string, number>;
-  by_branch: Record<string, number>;
-}
-
 type ListState = "loading" | "ready" | "error";
 type SummaryState = "loading" | "ready" | "error";
-
-// ── Constants from BRIEFING ────────────────────────────────────────────────
-
-const STATUS_CONFIG: Record<string, { label: string; badge: string }> = {
-  open: { label: "Open", badge: "bg-amber-100 text-amber-800" },
-  in_progress: { label: "In Progress", badge: "bg-blue-100 text-blue-800" },
-  resolved: { label: "Resolved", badge: "bg-green-100 text-green-800" },
-  discarded: { label: "Discarded", badge: "bg-gray-200 text-gray-600" },
-};
-
-const CATEGORY_LABELS: Record<string, string> = {
-  clinical_equipment: "Clinical Equipment",
-  it_system: "IT System",
-  billing_error: "Billing Error",
-  compliance_breach: "Compliance Breach",
-  patient_experience: "Patient Experience",
-  staff_issue: "Staff Issue",
-  facility_issue: "Facility Issue",
-  referral_issue: "Referral Issue",
-  other: "Other",
-};
-
-const ORIGIN_LABELS: Record<string, string> = {
-  customer: "Customer",
-  branch: "Branch",
-  internal: "Internal",
-};
-
-const BRANCH_DISPLAY: Record<string, string> = {
-  central: "Central — Austin Main Clinic",
-  austin_north: "Austin — North",
-  dallas_uptown: "Dallas Uptown",
-  houston_med_center: "Houston Medical Center",
-  san_antonio_west: "San Antonio West",
-  miami_brickell: "Miami Brickell",
-  miami_doral: "Miami Doral",
-  orlando_east: "Orlando East",
-  tampa_bay: "Tampa Bay",
-  atlanta_midtown: "Atlanta Midtown",
-  savannah: "Savannah",
-  london_city: "London City",
-  london_west: "London West End",
-  manchester_central: "Manchester Central",
-};
-
-const STATUS_OPTIONS = ["open", "in_progress", "resolved", "discarded"];
-const ORIGIN_OPTIONS = ["customer", "branch", "internal"];
-const BRANCH_OPTIONS = Object.entries(BRANCH_DISPLAY).map(([value, label]) => ({
-  value,
-  label,
-}));
-
-const VALID_TRANSITIONS: Record<string, string[]> = {
-  open: ["in_progress", "discarded"],
-  in_progress: ["resolved", "discarded"],
-};
 
 // ── Component ──────────────────────────────────────────────────────────────
 
@@ -104,6 +59,22 @@ export default function IncidentsPage() {
   const [filterOrigin, setFilterOrigin] = useState("");
   const [filterBranch, setFilterBranch] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
+
+  // ── Memoized derived data ──
+  // The sorted top branches from summary data — recalculated only when
+  // summary changes, not on every render (e.g. when filters are toggled).
+  const sortedTopBranches = useMemo(() => {
+    if (!summary) return [];
+    return Object.entries(summary.by_branch)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 5);
+  }, [summary]);
+
+  // The unique category labels used in the incident list — derived from
+  // the live incidents array, not recomputed on unrelated state changes.
+  const availableCategories = useMemo(() => {
+    return [...new Set(incidents.map((i) => i.category))].sort();
+  }, [incidents]);
 
   // ── Fetch incidents ──────────────────────────────────────────────────────
 
@@ -209,122 +180,29 @@ export default function IncidentsPage() {
         </div>
       </section>
 
-      {/* ── Summary Panel ── */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-[#0016a2]">
-          📊 Summary
-        </h2>
-
-        {summaryState === "loading" && (
-          <div className="mt-4 flex items-center gap-3">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#75d4ff] border-t-[#0069ff]" />
-            <span className="text-sm text-gray-400">Loading summary…</span>
-          </div>
-        )}
+      {/* ── Summary Panel (lazy-loaded) ── */}
+      <Suspense fallback={<SummarySkeleton />}>
+        {summaryState === "loading" && <SummarySkeleton />}
 
         {summaryState === "error" && (
-          <div className="mt-4 flex items-center gap-3">
-            <span className="text-sm text-red-600">{summaryError || "Failed to load summary"}</span>
-            <button
-              onClick={handleRetrySummary}
-              className="rounded-lg bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700 transition hover:bg-gray-200"
-            >
-              Retry
-            </button>
-          </div>
+          <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+            <h2 className="text-sm font-semibold text-[#0016a2]">📊 Summary</h2>
+            <div className="mt-4 flex items-center gap-3">
+              <span className="text-sm text-red-600">{summaryError || "Failed to load summary"}</span>
+              <button
+                onClick={handleRetrySummary}
+                className="rounded-lg bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700 transition hover:bg-gray-200"
+              >
+                Retry
+              </button>
+            </div>
+          </section>
         )}
 
         {summaryState === "ready" && summary && (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {/* By Status */}
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                By Status
-              </p>
-              <div className="mt-2 space-y-1">
-                {Object.entries(summary.by_status).map(([key, count]) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between text-sm"
-                  >
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                        STATUS_CONFIG[key]?.badge ?? "bg-gray-100 text-gray-700"
-                      }`}
-                    >
-                      {STATUS_CONFIG[key]?.label ?? key}
-                    </span>
-                    <span className="font-semibold text-gray-800">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* By Category */}
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                By Category
-              </p>
-              <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-                {Object.entries(summary.by_category).map(([key, count]) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between text-sm"
-                  >
-                    <span className="text-gray-700">
-                      {CATEGORY_LABELS[key] ?? key}
-                    </span>
-                    <span className="font-semibold text-gray-800">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* By Origin */}
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                By Origin
-              </p>
-              <div className="mt-2 space-y-1">
-                {Object.entries(summary.by_origin).map(([key, count]) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between text-sm"
-                  >
-                    <span className="text-gray-700">
-                      {ORIGIN_LABELS[key] ?? key}
-                    </span>
-                    <span className="font-semibold text-gray-800">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* By Branch (top 5) */}
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                By Branch (top)
-              </p>
-              <div className="mt-2 max-h-48 space-y-1 overflow-y-auto">
-                {Object.entries(summary.by_branch)
-                  .sort(([, a], [, b]) => b - a)
-                  .slice(0, 5)
-                  .map(([key, count]) => (
-                    <div
-                      key={key}
-                      className="flex items-center justify-between text-sm"
-                    >
-                      <span className="text-gray-700">
-                        {BRANCH_DISPLAY[key] ?? key}
-                      </span>
-                      <span className="font-semibold text-gray-800">{count}</span>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </div>
+          <IncidentSummaryPanel summary={summary} />
         )}
-      </section>
+      </Suspense>
 
       {/* ── Filters ── */}
       <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -412,6 +290,11 @@ export default function IncidentsPage() {
       <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-semibold text-[#0016a2]">
           📋 Incident List
+          {availableCategories.length > 0 && (
+            <span className="ml-2 text-xs font-normal text-gray-400">
+              ({availableCategories.length} categories)
+            </span>
+          )}
         </h2>
 
         {/* Loading */}

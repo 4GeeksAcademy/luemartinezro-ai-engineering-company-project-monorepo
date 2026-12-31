@@ -6,6 +6,11 @@ Complements the existing analysis endpoints in ``routers/incidents.py``.
 
 All endpoints validate input and return appropriate error responses.
 Stack traces are never exposed to the client.
+
+Caching notes (see CACHING_REPORT.md):
+    - GET /api/incidents/summary  — cached 60s TTL, invalidated on write
+    - GET /api/incidents          — NOT cached (filter-dependent, may vary)
+    - GET /api/incidents/{id}     — NOT cached (single-record read, cheap)
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Query
 from fastapi import status as http_status
 
+from app.cache import TTLCache
 from app.db.incidents import (
     check_idempotent,
     get_incident,
@@ -36,6 +42,14 @@ from healthcore.validation import (
 )
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
+
+# ── Cache for summary endpoint ─────────────────────────────────────────────
+# TTL: 60 seconds — incidents are recorded by staff and change frequency
+# is moderate (tens per day). 60s staleness is acceptable because the
+# summary is an operational overview, not a real-time dashboard.
+# Invalidation: cleared on every POST (new incident) or PATCH (status change).
+INCIDENT_SUMMARY_CACHE = TTLCache[dict](default_ttl_seconds=60)
+INCIDENT_SUMMARY_CACHE_KEY = "incidents:summary"
 
 
 # ── POST /api/incidents — Create ───────────────────────────────────────────
@@ -82,6 +96,10 @@ async def create_incident(body: IncidentCreate):
     }
 
     inserted = insert_incident(doc)
+
+    # Invalidate the summary cache — new incident affects the counts
+    INCIDENT_SUMMARY_CACHE.delete(INCIDENT_SUMMARY_CACHE_KEY)
+
     return _document_to_response(inserted)
 
 
@@ -123,16 +141,26 @@ async def get_incidents_summary():
     """
     Return aggregated incident metrics.
 
-    Returns totals grouped by status, category, origin, and branch.
-    When the database is empty, returns zero for all keys — never an error.
+    Cached for 60 seconds (TTL). The cache is invalidated on any incident
+    creation or status change, so the staleness window is bounded by the
+    time between the last write and the next read that lands after expiry.
     """
+    # Check cache first
+    cached = INCIDENT_SUMMARY_CACHE.get(INCIDENT_SUMMARY_CACHE_KEY)
+    if cached is not None:
+        return IncidentSummary(**cached)
+
+    # Cache miss — compute and store
     data = get_summary()
-    return IncidentSummary(
+    result = IncidentSummary(
         by_status=data["by_status"],
         by_category=data["by_category"],
         by_origin=data["by_origin"],
         by_branch=data["by_branch"],
     )
+
+    INCIDENT_SUMMARY_CACHE.set(INCIDENT_SUMMARY_CACHE_KEY, result.model_dump())
+    return result
 
 
 # ── GET /api/incidents/{id} — Detail ────────────────────────────────────────
@@ -187,6 +215,10 @@ async def update_incident_status_route(incident_id: str, body: IncidentStatusUpd
         )
 
     updated = db_update_status(incident_id, new_status)
+
+    # Invalidate the summary cache — status change affects the counts
+    INCIDENT_SUMMARY_CACHE.delete(INCIDENT_SUMMARY_CACHE_KEY)
+
     return _document_to_response(updated)
 
 
