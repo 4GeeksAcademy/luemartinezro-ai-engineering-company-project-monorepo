@@ -1,0 +1,1035 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "HealthCore Telemetry Event Schemas",
+  "description": "Complete event schema definitions for the HealthCore Centralized Incident Manager telemetry plan. Each event follows the standard envelope and defines its own property allowlist.",
+  "version": "1.0",
+  "lastUpdated": "2027-01-01",
+
+  "definitions": {
+    "eventEnvelope": {
+      "title": "Standard Event Envelope",
+      "description": "Every telemetry event MUST include these fields. The envelope is shared across all event types.",
+      "type": "object",
+      "required": ["eventId", "timestamp", "sessionId", "userId", "event_type", "schemaVersion", "requestId", "properties"],
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Unique identifier for the event (UUID v4). Generated at the producer."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 UTC timestamp when the event occurred. Precision to milliseconds.",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+        },
+        "sessionId": {
+          "type": ["string", "null"],
+          "format": "uuid",
+          "description": "Browser session identifier (UUID v4). Null for server-side-only events."
+        },
+        "userId": {
+          "type": ["string", "null"],
+          "description": "Opaque HealthCore user identifier. Null for unauthenticated contexts. Never an email, SSN, or patient ID."
+        },
+        "event_type": {
+          "type": "string",
+          "pattern": "^[a-z]+\\.[a-z_]+$",
+          "description": "Event type using dot-separated entity_action taxonomy (e.g. 'incident.created')."
+        },
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+$",
+          "description": "Schema version (semver major.minor). All events in this plan use '1.0'.",
+          "default": "1.0"
+        },
+        "requestId": {
+          "type": ["string", "null"],
+          "format": "uuid",
+          "description": "Correlation ID propagated from frontend to backend (via header) to telemetry. Joins frontend and backend events for the same request."
+        },
+        "properties": {
+          "type": "object",
+          "description": "Event-specific payload. MUST only contain keys defined in the per-event property allowlist. Undefined keys are silently dropped before emission.",
+          "minProperties": 0
+        }
+      }
+    }
+  },
+
+  "events": {
+    "incident.created": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident Created",
+      "description": "Emitted when a new incident is successfully created via the API. Captures metadata only — never the title or description free-text fields.",
+      "classification": "mandatory",
+      "category": "business",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.created",
+      "properties": {
+        "type": "object",
+        "required": ["category", "origin", "branch", "country"],
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": ["clinical_equipment", "it_system", "billing_error", "compliance_breach", "patient_experience", "staff_issue", "facility_issue", "referral_issue", "other"],
+            "description": "Incident category code, from HealthCore BRIEFING allowed values."
+          },
+          "origin": {
+            "type": "string",
+            "enum": ["customer", "branch", "internal"],
+            "description": "Origin code: customer, branch, or internal."
+          },
+          "branch": {
+            "type": "string",
+            "enum": ["central", "austin_north", "dallas_uptown", "houston_med_center", "san_antonio_west", "miami_brickell", "miami_doral", "orlando_east", "tampa_bay", "atlanta_midtown", "savannah", "london_city", "london_west", "manchester_central"],
+            "description": "Branch code, from HealthCore BRIEFING allowed values. Use 'central' when not specific to a clinic."
+          },
+          "country": {
+            "type": "string",
+            "enum": ["US", "UK"],
+            "description": "Derived country. 'US' for US branches (central, austin_north, dallas_uptown, houston_med_center, san_antonio_west, miami_brickell, miami_doral, orlando_east, tampa_bay, atlanta_midtown, savannah). 'UK' for UK branches (london_city, london_west, manchester_central)."
+          }
+        }
+      },
+      "anonymisation": "Title and description fields are deliberately excluded from telemetry. No patient-identifying data is ever captured."
+    },
+
+    "incident.status_changed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident Status Changed",
+      "description": "Emitted when an incident's lifecycle status transitions to a new valid state. Tracks duration in previous status when available.",
+      "classification": "mandatory",
+      "category": "business",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.status_changed",
+      "properties": {
+        "type": "object",
+        "required": ["incidentId", "fromStatus", "toStatus", "category", "branch", "country"],
+        "additionalProperties": false,
+        "properties": {
+          "incidentId": {
+            "type": "string",
+            "description": "Opaque incident identifier. Never a patient ID or MRN."
+          },
+          "fromStatus": {
+            "type": "string",
+            "enum": ["open", "in_progress", "resolved", "discarded"],
+            "description": "Previous lifecycle status before the transition."
+          },
+          "toStatus": {
+            "type": "string",
+            "enum": ["open", "in_progress", "resolved", "discarded"],
+            "description": "New lifecycle status after the transition."
+          },
+          "category": {
+            "type": "string",
+            "enum": ["clinical_equipment", "it_system", "billing_error", "compliance_breach", "patient_experience", "staff_issue", "facility_issue", "referral_issue", "other"],
+            "description": "Incident category code."
+          },
+          "branch": {
+            "type": "string",
+            "enum": ["central", "austin_north", "dallas_uptown", "houston_med_center", "san_antonio_west", "miami_brickell", "miami_doral", "orlando_east", "tampa_bay", "atlanta_midtown", "savannah", "london_city", "london_west", "manchester_central"],
+            "description": "Branch code."
+          },
+          "country": {
+            "type": "string",
+            "enum": ["US", "UK"],
+            "description": "Derived country."
+          },
+          "durationInStatusMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Milliseconds the incident spent in the previous status. Only available when the server calculates it from the created_at/updated_at timestamps."
+          }
+        }
+      },
+      "anonymisation": "Only opaque incident ID captured. No free text, no patient data."
+    },
+
+    "incident.validation_failed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident Validation Failed",
+      "description": "Emitted when an attempt to create an incident is rejected by server-side validation. Captures which fields failed, not the submitted values.",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.validation_failed",
+      "properties": {
+        "type": "object",
+        "required": ["failedFields", "errorCount"],
+        "additionalProperties": false,
+        "properties": {
+          "failedFields": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "List of field names that failed validation (e.g. ['title', 'category']). Submitted values are NEVER captured."
+          },
+          "errorCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of validation errors detected."
+          },
+          "category": {
+            "type": "string",
+            "enum": ["clinical_equipment", "it_system", "billing_error", "compliance_breach", "patient_experience", "staff_issue", "facility_issue", "referral_issue", "other"],
+            "description": "Submitted category value, if provided. May be empty/invalid."
+          },
+          "origin": {
+            "type": "string",
+            "enum": ["customer", "branch", "internal"],
+            "description": "Submitted origin value, if provided. May be empty/invalid."
+          },
+          "branch": {
+            "type": "string",
+            "enum": ["central", "austin_north", "dallas_uptown", "houston_med_center", "san_antonio_west", "miami_brickell", "miami_doral", "orlando_east", "tampa_bay", "atlanta_midtown", "savannah", "london_city", "london_west", "manchester_central"],
+            "description": "Submitted branch value, if provided. May be empty/invalid."
+          }
+        }
+      },
+      "anonymisation": "Only field names (not submitted values) are captured. Free-text fields (title, description) are NEVER included."
+    },
+
+    "incident.transition_rejected": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident Status Transition Rejected",
+      "description": "Emitted when an invalid lifecycle status transition is attempted and rejected by the API (e.g. attempting to transition from 'resolved' to 'open').",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.transition_rejected",
+      "properties": {
+        "type": "object",
+        "required": ["incidentId", "fromStatus", "requestedStatus", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "incidentId": {
+            "type": "string",
+            "description": "Opaque incident identifier."
+          },
+          "fromStatus": {
+            "type": "string",
+            "enum": ["open", "in_progress", "resolved", "discarded"],
+            "description": "Current lifecycle status of the incident."
+          },
+          "requestedStatus": {
+            "type": "string",
+            "enum": ["open", "in_progress", "resolved", "discarded"],
+            "description": "The status that was requested but rejected as invalid."
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["final_state", "invalid_transition", "not_found"],
+            "description": "Machine-readable rejection reason. 'final_state' = resolved/discarded cannot transition. 'invalid_transition' = the transition is not in the allowed lifecycle. 'not_found' = incident does not exist."
+          }
+        }
+      },
+      "anonymisation": "Only opaque incident ID. No free text."
+    },
+
+    "incident.list_filtered": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident List Filtered",
+      "description": "Emitted when a user queries the incident list with filters applied. Helps understand which operational dimensions are most used.",
+      "classification": "opportunity",
+      "category": "navigation",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.list_filtered",
+      "properties": {
+        "type": "object",
+        "required": ["filtersApplied", "resultCount"],
+        "additionalProperties": false,
+        "properties": {
+          "filtersApplied": {
+            "type": "object",
+            "description": "Key-value map of filter field to filter value. Empty object if no filters applied. Example: {'status': 'open', 'branch': 'central'}.",
+            "minProperties": 0,
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "resultCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of incidents returned by the query."
+          }
+        }
+      },
+      "anonymisation": "No sensitive data. Filter values are categorical (status, branch codes, etc.) — no free text."
+    },
+
+    "incident.detail_viewed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident Detail Viewed",
+      "description": "Emitted when a user opens a single incident record to view its details. Metadata only — no incident content.",
+      "classification": "opportunity",
+      "category": "navigation",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.detail_viewed",
+      "properties": {
+        "type": "object",
+        "required": ["incidentId", "category", "branch", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "incidentId": {
+            "type": "string",
+            "description": "Opaque incident identifier."
+          },
+          "category": {
+            "type": "string",
+            "enum": ["clinical_equipment", "it_system", "billing_error", "compliance_breach", "patient_experience", "staff_issue", "facility_issue", "referral_issue", "other"],
+            "description": "Incident category."
+          },
+          "branch": {
+            "type": "string",
+            "enum": ["central", "austin_north", "dallas_uptown", "houston_med_center", "san_antonio_west", "miami_brickell", "miami_doral", "orlando_east", "tampa_bay", "atlanta_midtown", "savannah", "london_city", "london_west", "manchester_central"],
+            "description": "Branch code."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["open", "in_progress", "resolved", "discarded"],
+            "description": "Current incident lifecycle status."
+          }
+        }
+      },
+      "anonymisation": "No title, description, or free text captured."
+    },
+
+    "incident.summary_viewed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident Summary Viewed",
+      "description": "Emitted when a user or system fetches the aggregated incident summary endpoint. No additional properties needed — the event existence records the usage.",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.summary_viewed",
+      "properties": {
+        "type": "object",
+        "required": [],
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "anonymisation": "No properties — the event itself is the signal."
+    },
+
+    "incident.analysis_uploaded": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident CSV Analysis Uploaded",
+      "description": "Emitted when a CSV file is uploaded for incident analysis. Captures only metadata — NEVER the file contents, extracted records, satisfaction scores, or any patient data that may be present in the CSV.",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "stream",
+      "piiSensitive": true,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.analysis_uploaded",
+      "properties": {
+        "type": "object",
+        "required": ["fileSizeBytes", "isSuccess"],
+        "additionalProperties": false,
+        "properties": {
+          "fileSizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Size of the uploaded CSV file in bytes."
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of rows detected in the CSV file."
+          },
+          "validCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of valid records identified during analysis."
+          },
+          "invalidCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of invalid records identified during analysis."
+          },
+          "isSuccess": {
+            "type": "boolean",
+            "description": "Whether the analysis completed successfully. true = analysis returned results, false = analysis failed."
+          },
+          "errorCode": {
+            "type": "string",
+            "enum": ["empty_file", "invalid_format", "parse_error", "internal_error", "unknown"],
+            "description": "Machine-readable error code if the analysis failed. Present only when isSuccess is false."
+          }
+        }
+      },
+      "anonymisation": "CRITICAL: File contents, extracted patient IDs, satisfaction scores, descriptions, and all other CSV data are NEVER included in telemetry. Only file metadata (size) and aggregate counts (total rows, valid, invalid) are captured."
+    },
+
+    "incident.analysis_exported": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Incident Analysis Exported",
+      "description": "Emitted when analysis results are exported to a file (e.g. CSV download).",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "incident.analysis_exported",
+      "properties": {
+        "type": "object",
+        "required": ["format"],
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": ["csv"],
+            "description": "Export format identifier."
+          }
+        }
+      },
+      "anonymisation": "Only format captured. No exported content."
+    },
+
+    "login.succeeded": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Login Succeeded",
+      "description": "Emitted when a user successfully authenticates with valid credentials.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "login.succeeded",
+      "properties": {
+        "type": "object",
+        "required": ["userId"],
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "Opaque user identifier of the authenticated user."
+          },
+          "role": {
+            "type": "string",
+            "description": "User role at login time (e.g. 'admin', 'operator'). Only included if available."
+          }
+        }
+      },
+      "anonymisation": "Email address is NEVER captured. Only the opaque system user ID is included."
+    },
+
+    "login.failed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Login Failed",
+      "description": "Emitted when an authentication attempt fails. The email/username attempted is NEVER captured to prevent telemetry from becoming a leaked credential or enumeration vector.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "login.failed",
+      "properties": {
+        "type": "object",
+        "required": ["reason"],
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": ["invalid_credentials", "account_locked", "rate_limited"],
+            "description": "Machine-readable failure reason. 'invalid_credentials' = wrong email or password. 'account_locked' = account temporarily locked. 'rate_limited' = too many attempts."
+          }
+        }
+      },
+      "anonymisation": "CRITICAL: The email or username that was attempted is NEVER captured. This prevents telemetry from becoming: (1) a leaked credential vector, (2) a user enumeration oracle, or (3) a PII store."
+    },
+
+    "user.registered": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User Registered",
+      "description": "Emitted when a new user account is created via the registration form.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "stream",
+      "piiSensitive": true,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "user.registered",
+      "properties": {
+        "type": "object",
+        "required": ["userId"],
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "Opaque system-assigned user identifier. Not an email, not a patient ID."
+          },
+          "country": {
+            "type": "string",
+            "enum": ["US", "UK"],
+            "description": "Derived country context (from IP geolocation or clinic association at registration time)."
+          }
+        }
+      },
+      "anonymisation": "Email, name, phone, and address from the registration form are NEVER captured. Only the opaque system user ID is included."
+    },
+
+    "password_reset.requested": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Password Reset Requested",
+      "description": "Emitted when a user submits a password reset request. The email is NEVER captured — the API always returns success regardless of whether the email is registered.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "password_reset.requested",
+      "properties": {
+        "type": "object",
+        "required": ["hasAccount"],
+        "additionalProperties": false,
+        "properties": {
+          "hasAccount": {
+            "type": "boolean",
+            "const": true,
+            "description": "Always true. The API returns success regardless, to prevent user enumeration. The telemetry event mimics this: it NEVER reveals whether the email was registered."
+          }
+        }
+      },
+      "anonymisation": "CRITICAL: The email address submitted in the reset form is NEVER captured. This prevents telemetry from defeating the API's user-enumeration protection."
+    },
+
+    "password_reset.completed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Password Reset Completed",
+      "description": "Emitted when a password reset token is validated and the password is updated.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "password_reset.completed",
+      "properties": {
+        "type": "object",
+        "required": ["userId", "isSuccess"],
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "Opaque user identifier of the account whose password was reset."
+          },
+          "isSuccess": {
+            "type": "boolean",
+            "description": "Whether the reset operation succeeded. false = token invalid/expired/already used."
+          }
+        }
+      },
+      "anonymisation": "Only opaque user ID. No token, no password, no email."
+    },
+
+    "password.changed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Password Changed (Authenticated)",
+      "description": "Emitted when an authenticated user changes their own password via the change-password endpoint.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "password.changed",
+      "properties": {
+        "type": "object",
+        "required": ["userId", "isSuccess"],
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "Opaque user identifier of the authenticated user."
+          },
+          "isSuccess": {
+            "type": "boolean",
+            "description": "Whether the password change succeeded. false = current password was incorrect."
+          }
+        }
+      },
+      "anonymisation": "Only opaque user ID. No passwords, no tokens."
+    },
+
+    "session.expired": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Session Expired",
+      "description": "Emitted when a session or JWT token expires, is invalidated, or the user logs out.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "session.expired",
+      "properties": {
+        "type": "object",
+        "required": ["reason"],
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "Opaque user identifier. May be null if the token was already invalid (e.g. tampered) and the user could not be identified."
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["token_expired", "token_invalid", "logged_out"],
+            "description": "Reason for session expiry/end. 'token_expired' = JWT TTL elapsed. 'token_invalid' = token tampered or malformed. 'logged_out' = explicit user logout."
+          }
+        }
+      },
+      "anonymisation": "No tokens, no credentials. Only opaque user ID when available."
+    },
+
+    "session.validated": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Session Validated (Aggregated)",
+      "description": "AGGREGATED event — not per-request. Emitted every 5 minutes with a summary of authenticated request metrics per route. Individual session validation events are NEVER emitted due to volume.",
+      "classification": "opportunity",
+      "category": "authentication",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "session.validated",
+      "properties": {
+        "type": "object",
+        "required": ["route", "method", "count", "p50DurationMs", "p95DurationMs", "p99DurationMs", "errorCount"],
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "type": "string",
+            "description": "API route pattern with path parameters replaced by ':param'. Example: '/api/incidents/:id/status'."
+          },
+          "method": {
+            "type": "string",
+            "enum": ["GET", "POST", "PATCH", "DELETE"],
+            "description": "HTTP method for the requests in this aggregation window."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total number of requests to this route in the aggregation window."
+          },
+          "p50DurationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Median (p50) response time in milliseconds for this route in the aggregation window."
+          },
+          "p95DurationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "95th percentile (p95) response time in milliseconds."
+          },
+          "p99DurationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "99th percentile (p99) response time in milliseconds."
+          },
+          "errorCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of non-2xx responses for this route in the aggregation window."
+          }
+        }
+      },
+      "anonymisation": "No request/response bodies, no headers, no tokens. Only route patterns and aggregated metrics."
+    },
+
+    "supplier.created": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Supplier Created",
+      "description": "Emitted when a new supplier is registered in the supplier directory.",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "supplier.created",
+      "properties": {
+        "type": "object",
+        "required": ["supplierId", "country", "categories", "initialStatus"],
+        "additionalProperties": false,
+        "properties": {
+          "supplierId": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Opaque supplier identifier (TinyDB document ID)."
+          },
+          "country": {
+            "type": "string",
+            "enum": ["US", "UK"],
+            "description": "Supplier's country: US or UK."
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["MEDICAL_SUPPLIES", "PHARMACEUTICALS", "MEDICAL_EQUIPMENT", "IT_SERVICES", "ADMINISTRATIVE"]
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "List of product/service categories the supplier provides."
+          },
+          "initialStatus": {
+            "type": "string",
+            "enum": ["active", "suspended"],
+            "description": "Initial supplier status."
+          }
+        }
+      },
+      "anonymisation": "Supplier name is deliberately excluded. Only opaque ID and categorical data captured."
+    },
+
+    "supplier.status_changed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Supplier Status Changed",
+      "description": "Emitted when a supplier's status changes between active and suspended.",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "supplier.status_changed",
+      "properties": {
+        "type": "object",
+        "required": ["supplierId", "fromStatus", "toStatus"],
+        "additionalProperties": false,
+        "properties": {
+          "supplierId": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Opaque supplier identifier."
+          },
+          "fromStatus": {
+            "type": "string",
+            "enum": ["active", "suspended"],
+            "description": "Previous supplier status."
+          },
+          "toStatus": {
+            "type": "string",
+            "enum": ["active", "suspended"],
+            "description": "New supplier status."
+          }
+        }
+      },
+      "anonymisation": "No supplier name or contact details."
+    },
+
+    "supplier.rate_updated": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Supplier Rate Updated",
+      "description": "Emitted when a supplier's contracted rate is updated.",
+      "classification": "opportunity",
+      "category": "business",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "supplier.rate_updated",
+      "properties": {
+        "type": "object",
+        "required": ["supplierId", "previousRate", "newRate"],
+        "additionalProperties": false,
+        "properties": {
+          "supplierId": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Opaque supplier identifier."
+          },
+          "previousRate": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Previous contracted rate value."
+          },
+          "newRate": {
+            "type": "number",
+            "minimum": 0,
+            "description": "New contracted rate value."
+          },
+          "changePercent": {
+            "type": "number",
+            "description": "Percentage change calculated as ((newRate - previousRate) / previousRate) * 100. May be negative."
+          }
+        }
+      },
+      "anonymisation": "No supplier name. Rates are contractual data but not PII."
+    },
+
+    "supplier.list_filtered": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Supplier List Filtered",
+      "description": "Emitted when a user queries the supplier directory with filters applied.",
+      "classification": "opportunity",
+      "category": "navigation",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "supplier.list_filtered",
+      "properties": {
+        "type": "object",
+        "required": ["filtersApplied", "resultCount"],
+        "additionalProperties": false,
+        "properties": {
+          "filtersApplied": {
+            "type": "object",
+            "description": "Key-value map of filter field to filter value. Example: {'country': 'US'}.",
+            "minProperties": 0,
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "resultCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of suppliers returned by the query."
+          }
+        }
+      },
+      "anonymisation": "No sensitive data. Filter values are categorical."
+    },
+
+    "api.request_completed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "API Request Completed",
+      "description": "Emitted when an API request completes successfully (2xx) or with a client error (4xx). Sampled for high-traffic routes to control volume. Only route metadata — never request or response bodies.",
+      "classification": "opportunity",
+      "category": "performance",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "api.request_completed",
+      "properties": {
+        "type": "object",
+        "required": ["route", "method", "statusCode", "durationMs"],
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "type": "string",
+            "description": "API route pattern with path parameters replaced by ':param'. Example: '/api/incidents/:id'."
+          },
+          "method": {
+            "type": "string",
+            "enum": ["GET", "POST", "PATCH", "DELETE"],
+            "description": "HTTP method."
+          },
+          "statusCode": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 499,
+            "description": "HTTP response status code (2xx or 4xx). 5xx errors captured by api.request_failed."
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Server-side processing time in milliseconds."
+          }
+        }
+      },
+      "anonymisation": "No request/response bodies, no headers, no query parameters, no authentication tokens. Only route pattern and timing metadata."
+    },
+
+    "api.request_failed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "API Request Failed (5xx)",
+      "description": "Emitted when an API request results in a server error (5xx). Stream processing enables immediate alerting on elevated error rates.",
+      "classification": "opportunity",
+      "category": "performance",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "api.request_failed",
+      "properties": {
+        "type": "object",
+        "required": ["route", "method", "statusCode", "durationMs"],
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "type": "string",
+            "description": "API route pattern with path parameters replaced by ':param'."
+          },
+          "method": {
+            "type": "string",
+            "enum": ["GET", "POST", "PATCH", "DELETE"],
+            "description": "HTTP method."
+          },
+          "statusCode": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 599,
+            "description": "HTTP response status code (5xx)."
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Server-side processing time in milliseconds."
+          },
+          "errorType": {
+            "type": "string",
+            "enum": ["internal_error", "database_error", "external_service_error", "timeout", "unknown"],
+            "description": "Machine-readable error type. Present when the server can classify the error without exposing internals."
+          }
+        }
+      },
+      "anonymisation": "Stack traces are NEVER captured. Error messages are categorical codes (not raw exception messages) to prevent information leakage."
+    },
+
+    "frontend.error_occurred": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Frontend Error Occurred",
+      "description": "Emitted when an uncaught error occurs in the browser frontend. Captures sanitised error metadata — never full stack traces, page content, or form values.",
+      "classification": "opportunity",
+      "category": "errors",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "frontend.error_occurred",
+      "properties": {
+        "type": "object",
+        "required": ["errorClass", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "errorClass": {
+            "type": "string",
+            "description": "Error class or type name (e.g. 'TypeError', 'SyntaxError', 'ReferenceError')."
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Sanitised error message. Truncated to 200 characters. Filtered to exclude any URLs, user input, or text patterns that may indicate PII."
+          },
+          "component": {
+            "type": "string",
+            "description": "React component or page name where the error occurred (e.g. 'NewIncidentPage', 'IncidentsPage', 'LoginForm')."
+          },
+          "url": {
+            "type": "string",
+            "description": "Page URL path at the time of the error. Path only — no query parameters, no hash fragments. Example: '/incidents/new'."
+          },
+          "browserInfo": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "Summarised browser user agent (e.g. 'Chrome 120', 'Firefox 121', 'Safari 17'). Not the full UA string."
+          }
+        }
+      },
+      "anonymisation": "Stack traces are NEVER captured. The 'message' field is truncated and filtered to exclude user input, URLs, or PII patterns. Page content and form values are NEVER captured."
+    },
+
+    "navigation.section_viewed": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Navigation Section Viewed",
+      "description": "Emitted when a user navigates to a backoffice section. Debounced to 1 event per section per 30-second window per session to control volume.",
+      "classification": "opportunity",
+      "category": "navigation",
+      "delivery": "batch",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "navigation.section_viewed",
+      "properties": {
+        "type": "object",
+        "required": ["section", "isAuthenticated"],
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": ["dashboard", "incidents", "new_incident", "suppliers", "profile", "change_password", "public_site"],
+            "description": "Backoffice section identifier the user navigated to."
+          },
+          "referrer": {
+            "type": "string",
+            "enum": ["dashboard", "incidents", "new_incident", "suppliers", "profile", "change_password", "public_site", "login", "register", "external"],
+            "description": "Previous section the user navigated from. 'external' for direct URL entry. Used for flow analysis."
+          },
+          "isAuthenticated": {
+            "type": "boolean",
+            "description": "Whether the user was authenticated when viewing this section."
+          }
+        }
+      },
+      "anonymisation": "No page content, no query parameters. Only navigation section identifiers."
+    },
+
+    "workflow.abandoned": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Workflow Abandoned",
+      "description": "Emitted when a user starts a multi-step workflow but leaves without completing it. Uses a timeout or navigation detection to determine abandonment.",
+      "classification": "opportunity",
+      "category": "navigation",
+      "delivery": "stream",
+      "piiSensitive": false,
+      "envelope": { "$ref": "#/definitions/eventEnvelope" },
+      "event_type": "workflow.abandoned",
+      "properties": {
+        "type": "object",
+        "required": ["workflowType", "abandonmentPoint"],
+        "additionalProperties": false,
+        "properties": {
+          "workflowType": {
+            "type": "string",
+            "enum": ["new_incident", "new_supplier", "change_password", "registration"],
+            "description": "Identifier for the workflow that was abandoned."
+          },
+          "abandonmentPoint": {
+            "type": "string",
+            "enum": ["form_started", "form_field_completed", "submission_attempt"],
+            "description": "The step at which the user left the workflow. 'form_started' = user began but left before completing any required field. 'form_field_completed' = user filled some fields but did not submit. 'submission_attempt' = user attempted submission but got an error and left."
+          },
+          "timeSpentMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Estimated time in milliseconds the user spent in the workflow before leaving."
+          }
+        }
+      },
+      "anonymisation": "No form field values are captured. The abandonment point is categorical — never includes the specific data the user entered."
+    }
+  },
+
+  "eventIndex": {
+    "description": "Complete list of all event types in this schema, indexed for quick reference.",
+    "mandatory": ["incident.created", "incident.status_changed"],
+    "opportunity": [
+      "incident.validation_failed",
+      "incident.transition_rejected",
+      "incident.list_filtered",
+      "incident.detail_viewed",
+      "incident.summary_viewed",
+      "incident.analysis_uploaded",
+      "incident.analysis_exported",
+      "login.succeeded",
+      "login.failed",
+      "user.registered",
+      "password_reset.requested",
+      "password_reset.completed",
+      "password.changed",
+      "session.expired",
+      "session.validated",
+      "supplier.created",
+      "supplier.status_changed",
+      "supplier.rate_updated",
+      "supplier.list_filtered",
+      "api.request_completed",
+      "api.request_failed",
+      "frontend.error_occurred",
+      "navigation.section_viewed",
+      "workflow.abandoned"
+    ],
+    "totalEvents": 26,
+    "mandatoryCount": 2,
+    "opportunityCount": 24,
+    "categories": ["business", "authentication", "performance", "errors", "navigation"]
+  }
+}
